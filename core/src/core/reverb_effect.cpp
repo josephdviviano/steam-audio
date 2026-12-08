@@ -322,32 +322,25 @@ float dBToGain(float gainDB)
     return powf(10.0f, gainDB / 20.0f);
 }
 
-// Mean response of a filter, in dB, over the frequencies of a band, up to the Nyquist frequency.
-float calcMeanBandResponse(IIR& filter,
-                           int band,
-                           int samplingRate)
+// The range of human hearing.
+constexpr float kMinAudibleFrequency = 20.0f;
+constexpr float kMaxAudibleFrequency = 20000.0f;
+
+}
+
+// The centre of a band on a log-frequency scale, within the range of hearing and below the Nyquist frequency.
+float ReverbEffect::bandCentre(int band) const
 {
-    constexpr int kNumFrequencies = 32;
-
-    auto nyquist = 0.5f * samplingRate;
-    auto lowFrequency = std::min(Bands::kLowCutoffFrequencies[band], nyquist);
-    auto highFrequency = std::min(Bands::kHighCutoffFrequencies[band], nyquist);
-
-    auto sum = 0.0f;
-    for (auto i = 0; i < kNumFrequencies; ++i)
-    {
-        auto frequency = lowFrequency + (i + 0.5f) * (highFrequency - lowFrequency) / kNumFrequencies;
-        sum += gainToDB(filter.spectrum(2.0f * Math::kPi * frequency / samplingRate));
-    }
-
-    return sum / kNumFrequencies;
+    auto lowFrequency = std::max(Bands::kLowCutoffFrequencies[band], kMinAudibleFrequency);
+    auto highFrequency = std::min({Bands::kHighCutoffFrequencies[band], kMaxAudibleFrequency, 0.5f * mSamplingRate});
+    return sqrtf(lowFrequency * highFrequency);
 }
 
-}
-
-// The filters of adjacent bands overlap, so a filter set to the gain of its band does not give that band its gain.
-// The solver maps band gains to filter gains through the inverse of the response of every filter in every band
-// (V. Valimaki and J. Liski, "Accurate Cascade Graphic Equalizer", IEEE Signal Processing Letters 24(2), 2017).
+// Each band gain applies at the centre of its band. The filters of adjacent bands overlap, so a filter set to the gain
+// of its band does not give that band its gain. The solver maps band gains to filter gains through the inverse of the
+// response of every filter at the centre of every band (V. Valimaki and J. Liski, "Accurate Cascade Graphic
+// Equalizer", IEEE Signal Processing Letters 24(2), 2017). Each filter turns at a band edge, where the band filters of
+// the reconstruction cross.
 void ReverbEffect::calcBandGainSolver()
 {
     float response[Bands::kNumBands][Bands::kNumBands];
@@ -361,7 +354,7 @@ void ReverbEffect::calcBandGainSolver()
             else if (Bands::kLowCutoffFrequencies[i] >= 0.5f * mSamplingRate)
                 response[i][j] = (i == j) ? 1.0f : 0.0f;
             else
-                response[i][j] = calcMeanBandResponse(filter, i, mSamplingRate) / kPrototypeGainDB;
+                response[i][j] = gainToDB(filter.spectrum(2.0f * Math::kPi * bandCentre(i) / mSamplingRate)) / kPrototypeGainDB;
         }
     }
 

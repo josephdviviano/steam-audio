@@ -81,6 +81,8 @@ private:
 
     void calcDelaysForReverbTime(float reverbTime);
 
+    float bandCentre(int band) const;
+
     void calcBandGainSolver();
 
     IIR calcBandFilter(int band,
