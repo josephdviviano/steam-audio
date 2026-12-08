@@ -16,6 +16,7 @@
 
 #include "array_math.h"
 #include "hybrid_reverb_effect.h"
+#include "reconstructor.h"
 #include "sh.h"
 #include "profiler.h"
 
@@ -29,7 +30,7 @@ HybridReverbEffect::HybridReverbEffect(const AudioSettings& audioSettings,
                                        const HybridReverbEffectSettings& effectSettings)
     : mFrameSize(audioSettings.frameSize)
     , mConvolutionEffect(audioSettings, OverlapSaveConvolutionEffectSettings{effectSettings.numChannels, effectSettings.irSize})
-    , mParametricEffect(audioSettings, effectSettings.numChannels)
+    , mParametricEffect(audioSettings, effectSettings.numChannels, false)
     , mEQEffect(audioSettings)
     , mGainEffect(audioSettings)
     , mDelayEffect(audioSettings, DelayEffectSettings{2 * effectSettings.irSize})
@@ -38,6 +39,7 @@ HybridReverbEffect::HybridReverbEffect(const AudioSettings& audioSettings,
     , mGainTemp(1, audioSettings.frameSize)
     , mReverbTemp(std::min(effectSettings.numChannels, ReverbEffect::kMaxOutputs), audioSettings.frameSize)
 {
+    mTailGain = hybridTailGain(audioSettings.samplingRate, mParametricEffect.loopDelaySum());
     reset();
 }
 
@@ -85,7 +87,7 @@ AudioEffectState HybridReverbEffect::apply(const HybridReverbEffectDirectParams&
         _eqCoeffs[i] = params.eqCoeffs[i];
     }
 
-    auto gain = 16.0f;
+    auto gain = mTailGain;
     EQEffect::normalizeGains(_eqCoeffs, gain);
 
     DelayEffectParams delayParams{};
@@ -154,7 +156,7 @@ AudioEffectState HybridReverbEffect::apply(const HybridReverbEffectParams& param
         _eqCoeffs[i] = params.eqCoeffs[i];
     }
 
-    auto gain = 16.0f;
+    auto gain = mTailGain;
     EQEffect::normalizeGains(_eqCoeffs, gain);
 
     DelayEffectParams delayParams{};

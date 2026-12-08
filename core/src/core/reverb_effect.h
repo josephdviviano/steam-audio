@@ -43,8 +43,11 @@ public:
     static constexpr int kMaxOutputs = 16;
 
     // Each output carries the same reverb, uncorrelated with the other outputs.
+    // With tone correction, each band of the output holds the same total energy for any reverb time. Without it,
+    // each band of the output starts at the level of the input.
     ReverbEffect(const AudioSettings& audioSettings,
-                 int numOutputs = 1);
+                 int numOutputs = 1,
+                 bool toneCorrection = true);
 
     void reset();
 
@@ -58,6 +61,9 @@ public:
 
     int numTailSamplesRemaining() const { return mNumTailFramesRemaining * mFrameSize; }
 
+    // The samples of all loops: each delay line plus the frame that it waits in.
+    int loopDelaySum() const;
+
 private:
     static constexpr int kNumDelays = kMaxOutputs;
     static constexpr int kNumAllpasses = 4;
@@ -70,6 +76,7 @@ private:
     Delay mDelayLines[kNumDelays];
     int mCurrent;
     bool mIsFirstFrame;
+    bool mCorrectsTone;
     Allpass mAllpass[kMaxOutputs][kNumAllpasses];
     IIRFilterer mAbsorptive[kNumDelays][Bands::kNumBands][2];
     IIRFilterer mToneCorrection[kMaxOutputs][Bands::kNumBands][2];

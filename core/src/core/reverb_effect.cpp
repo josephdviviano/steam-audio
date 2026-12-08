@@ -34,10 +34,12 @@ namespace ipl {
 constexpr int ReverbEffect::kMaxOutputs;
 
 ReverbEffect::ReverbEffect(const AudioSettings& audioSettings,
-                           int numOutputs)
+                           int numOutputs,
+                           bool toneCorrection)
     : mSamplingRate(audioSettings.samplingRate)
     , mFrameSize(audioSettings.frameSize)
     , mNumOutputs(std::min(std::max(numOutputs, 1), kMaxOutputs))
+    , mCorrectsTone(toneCorrection)
 {
 #if defined(IPL_ENABLE_FLOAT8)
     mApplyDispatch = (gSIMDLevel() >= SIMDLevel::AVX) ? &ReverbEffect::apply_float8 : &ReverbEffect::apply_float4;
@@ -323,6 +325,17 @@ void ReverbEffect::finishOutputs_float4(float* const* out,
     }
 }
 
+int ReverbEffect::loopDelaySum() const
+{
+    auto sum = 0;
+    for (auto i = 0; i < kNumDelays; ++i)
+    {
+        sum += mDelayValues[i] + mFrameSize;
+    }
+
+    return sum;
+}
+
 void ReverbEffect::calcDelaysForReverbTime(float reverbTime)
 {
     int const primes[kNumDelays] = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53};
@@ -512,6 +525,16 @@ void ReverbEffect::calcAbsorptiveGains(const float* reverbTimes,
 void ReverbEffect::calcToneCorrectionGains(const float* reverbTimes,
                                            float* gains)
 {
+    if (!mCorrectsTone)
+    {
+        for (auto i = 0; i < Bands::kNumBands; ++i)
+        {
+            gains[i] = 1.0f;
+        }
+
+        return;
+    }
+
     for (auto i = 0; i < Bands::kNumBands; ++i)
     {
         gains[i] = sqrtf(1.0f / reverbTimes[i]);
