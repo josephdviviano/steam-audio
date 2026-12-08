@@ -101,7 +101,7 @@ SimulationManager::SimulationManager(bool enableDirect,
 
         if (indirectType == IndirectEffectType::Hybrid)
         {
-            mHybridReverbEstimator = make_unique<HybridReverbEstimator>(maxDuration, samplingRate, frameSize);
+            mHybridReverbEstimator = make_unique<HybridReverbEstimator>(maxDuration, samplingRate, frameSize, maxOrder);
         }
 
         if (indirectType == IndirectEffectType::Convolution || indirectType == IndirectEffectType::Hybrid)
