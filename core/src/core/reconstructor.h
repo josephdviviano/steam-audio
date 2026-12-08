@@ -37,6 +37,11 @@ enum class ReconstructionType
 // in the units of the direct path.
 float linearReconstructionScale(int samplingRate);
 
+// Input gain of a feedback delay network whose output matches the reconstructed omni channel, sample for sample. The
+// network spreads a unit impulse on each line over all its loop samples: 1 / loopDelaySum per output sample. An omni
+// sample of the impulse response holds sqrt(4 pi) / N of the energy of its bin of N samples.
+float hybridTailGain(int samplingRate, int loopDelaySum);
+
 // Represents the state necessary to reconstruct an Ambisonics impulse response from an Ambisonics energy field.
 class IReconstructor
 {

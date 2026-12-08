@@ -128,6 +128,12 @@ float linearReconstructionScale(int samplingRate)
     return sqrtf(12.0f * Math::kPi / static_cast<float>(numSamplesPerBin));
 }
 
+float hybridTailGain(int samplingRate, int loopDelaySum)
+{
+    auto numSamplesPerBin = static_cast<int>(ceilf(EnergyField::kBinDuration * samplingRate));
+    return sqrtf(sqrtf(4.0f * Math::kPi) * static_cast<float>(loopDelaySum) / static_cast<float>(numSamplesPerBin));
+}
+
 void Reconstructor::reconstruct(int numIRs,
                                 const EnergyField* const* energyFields,
                                 const float* const* distanceAttenuationCorrectionCurves,
