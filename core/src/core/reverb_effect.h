@@ -53,6 +53,9 @@ public:
 
     int numTailSamplesRemaining() const { return mNumTailFramesRemaining * mFrameSize; }
 
+    // The longest delay, in samples, of a loop through a delay line: its delay plus one frame.
+    int maxLoopDelay() const;
+
 private:
     static constexpr int kNumDelays = 16;
     static constexpr int kNumAllpasses = 4;
