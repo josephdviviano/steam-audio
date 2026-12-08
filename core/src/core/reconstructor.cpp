@@ -17,7 +17,6 @@
 #include "reconstructor.h"
 
 #include <cstring>
-#include <functional>
 #include <random>
 
 #include "array_math.h"
@@ -51,15 +50,15 @@ Reconstructor::Reconstructor(float maxDuration,
     , mBandIRs(Bands::kNumBands, static_cast<int>(ceilf(maxDuration * samplingRate)))
     , mFilters(Bands::kNumBands)
 {
+    // One generator for all bands, so that each band gets its own noise.
+    std::default_random_engine randomGenerator;
+    std::uniform_real_distribution<float> uniformDistribution(-1.0f, 1.0f);
+
     for (auto i = 0; i < Bands::kNumBands; ++i)
     {
-        std::default_random_engine randomGenerator;
-        std::uniform_real_distribution<float> uniformDistribution(-1.0f, 1.0f);
-        auto uniformRandom = std::bind(uniformDistribution, randomGenerator);
-
         for (auto j = 0u; j < mWhiteNoise.size(1); ++j)
         {
-            mWhiteNoise[i][j] = uniformRandom();
+            mWhiteNoise[i][j] = uniformDistribution(randomGenerator);
         }
     }
 
