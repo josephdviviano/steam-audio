@@ -176,7 +176,8 @@ endif()
 #
 
 add_library(hrtf OBJECT hrtf.cpp)
-target_include_directories(hrtf PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(hrtf PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>")
 
 
 #
@@ -590,7 +591,8 @@ if (STEAMAUDIO_BUILD_CSHARP_BINDINGS)
 endif()
 
 # This is needed so we can include generated headers
-target_include_directories(core PUBLIC ${CMAKE_CURRENT_BINARY_DIR})
+target_include_directories(core PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>")
 
 if (IPL_OS_WINDOWS)
     target_link_libraries(core PUBLIC delayimp)
@@ -604,7 +606,7 @@ if (IPL_OS_LINUX)
     target_link_libraries(core PUBLIC -Wl,--start-group)
 endif()
 
-target_link_libraries(core PUBLIC FlatBuffers::FlatBuffers)
+target_link_libraries(core PUBLIC flatbuffers::flatbuffers)
 
 if (STEAMAUDIO_ENABLE_IPP AND (IPL_OS_WINDOWS OR IPL_OS_LINUX OR IPL_OS_MACOS))
     target_link_libraries(core PUBLIC IPP::IPP)
@@ -618,10 +620,10 @@ if (FFT_LIBRARY STREQUAL "IPP")
 elseif (FFT_LIBRARY STREQUAL "FFTS")
     target_link_libraries(core PUBLIC FFTS::FFTS)
 elseif (FFT_LIBRARY STREQUAL "PFFFT")
-    target_link_libraries(core PUBLIC PFFFT::PFFFT)
+    target_link_libraries(core PUBLIC pffft::pffft)
 endif()
 
-target_link_libraries(core PUBLIC MySOFA::MySOFA)
+target_link_libraries(core PUBLIC $<IF:$<TARGET_EXISTS:mysofa::mysofa-shared>,mysofa::mysofa-shared,mysofa::mysofa-static>)
 add_dependencies(core fbschemas)
 
 if (STEAMAUDIO_ENABLE_EMBREE)
@@ -647,7 +649,7 @@ source_group("OpenCL Files" FILES ${CL_SOURCE})
 
 target_compile_definitions(core PRIVATE STEAMAUDIO_BUILDING_CORE)
 
-target_precompile_headers(core PUBLIC pch.h)
+target_precompile_headers(core PRIVATE pch.h)
 
 
 #
@@ -679,7 +681,7 @@ if (IPL_OS_LINUX)
 endif()
 
 if (IPL_OS_WINDOWS AND IPL_CPU_X64 AND BUILD_SHARED_LIBS)
-    set_target_properties(phonon PROPERTIES LINK_FLAGS "/DELAYLOAD:opencl.dll /DELAYLOAD:gpuutilities.dll /DELAYLOAD:trueaudionext.dll")
+    #set_target_properties(phonon PROPERTIES LINK_FLAGS "/DELAYLOAD:opencl.dll /DELAYLOAD:gpuutilities.dll /DELAYLOAD:trueaudionext.dll")
 endif()
 
 if (IPL_OS_LINUX AND BUILD_SHARED_LIBS AND (NOT IPL_CPU_ARMV8))
@@ -739,8 +741,8 @@ if (NOT FMOD_LIB_DIR STREQUAL "")
             COMMAND     ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/phonon.h ${FMOD_INCLUDE_DIR}
             COMMAND     ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/phonon_version.h ${FMOD_INCLUDE_DIR}
             COMMAND     ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/phonon_interfaces.h ${FMOD_INCLUDE_DIR}
-            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:PFFFT::PFFFT> ${FMOD_LIB_DIR}
-            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:MySOFA::MySOFA> ${FMOD_LIB_DIR}
+            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:pffft::pffft> ${FMOD_LIB_DIR}
+            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:$<IF:$<TARGET_EXISTS:mysofa::mysofa-shared>,mysofa::mysofa-shared,mysofa::mysofa-static>> ${FMOD_LIB_DIR}
             COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:phonon> ${FMOD_LIB_DIR}
         )
     else()
@@ -883,8 +885,8 @@ if (NOT UNITY_PLUGIN_DIR STREQUAL "")
             COMMAND     ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/phonon_version.h ${UNITY_INCLUDE_DIR}
             COMMAND     ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/phonon_interfaces.h ${UNITY_INCLUDE_DIR}
             COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:phonon> ${UNITY_LIB_DIR}
-            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:PFFFT::PFFFT> ${UNITY_PLUGIN_DIR}
-            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:MySOFA::MySOFA> ${UNITY_PLUGIN_DIR}
+            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:pffft::pffft> ${UNITY_PLUGIN_DIR}
+            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:$<IF:$<TARGET_EXISTS:mysofa::mysofa-shared>,mysofa::mysofa-shared,mysofa::mysofa-static>> ${UNITY_PLUGIN_DIR}
             COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:phonon> ${UNITY_PLUGIN_DIR}
         )
     else()
@@ -945,8 +947,8 @@ if (NOT UNREAL_PLUGIN_DIR STREQUAL "")
             COMMAND     ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/phonon.h ${UNREAL_INCLUDE_DIR}
             COMMAND     ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/phonon_version.h ${UNREAL_INCLUDE_DIR}
             COMMAND     ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/phonon_interfaces.h ${UNREAL_INCLUDE_DIR}
-            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:PFFFT::PFFFT> ${UNREAL_PLUGIN_DIR}
-            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:MySOFA::MySOFA> ${UNREAL_PLUGIN_DIR}
+            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:pffft::pffft> ${UNREAL_PLUGIN_DIR}
+            COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:$<IF:$<TARGET_EXISTS:mysofa::mysofa-shared>,mysofa::mysofa-shared,mysofa::mysofa-static>> ${UNREAL_PLUGIN_DIR}
             COMMAND     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:phonon> ${UNREAL_PLUGIN_DIR}
         )
     elseif (IPL_OS_MACOS)
@@ -985,30 +987,34 @@ get_bin_subdir(IPL_BIN_SUBDIR)
 
 install(
     TARGETS             phonon
-    ARCHIVE DESTINATION lib/${IPL_BIN_SUBDIR}
-    LIBRARY DESTINATION lib/${IPL_BIN_SUBDIR}
-    RUNTIME DESTINATION lib/${IPL_BIN_SUBDIR}
+    EXPORT steam-audio_exports
+    ARCHIVE DESTINATION lib
+    LIBRARY DESTINATION lib
+    RUNTIME DESTINATION bin
 )
 
 if (IPL_OS_MACOS)
     install(
         TARGETS             phonon_bundle
-        ARCHIVE DESTINATION lib/${IPL_BIN_SUBDIR}
-        LIBRARY DESTINATION lib/${IPL_BIN_SUBDIR}
-        RUNTIME DESTINATION lib/${IPL_BIN_SUBDIR}
+        EXPORT steam-audio_exports
+        ARCHIVE DESTINATION lib
+        LIBRARY DESTINATION lib
+        RUNTIME DESTINATION bin
     )
 endif()
 
-if (IPL_OS_WINDOWS)
-    install(
-        FILES       ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/phonon.pdb
-        DESTINATION symbols/${IPL_BIN_SUBDIR}
-    )
-elseif (IPL_OS_LINUX AND NOT IPL_CPU_ARMV8)
-    install(
-        FILES       ${CMAKE_CURRENT_BINARY_DIR}/libphonon.so.dbg
-        DESTINATION symbols/${IPL_BIN_SUBDIR}
-    )
+if(BUILD_SHARED_LIBS)
+  if (IPL_OS_WINDOWS)
+      install(
+          FILES       ${CMAKE_CURRENT_BINARY_DIR}/phonon.pdb
+          DESTINATION bin
+      )
+  elseif (IPL_OS_LINUX AND NOT IPL_CPU_ARMV8)
+      install(
+          FILES       ${CMAKE_CURRENT_BINARY_DIR}/libphonon.so.dbg
+          DESTINATION bin
+      )
+  endif()
 endif()
 
 install(
@@ -1018,6 +1024,7 @@ install(
     DESTINATION include
 )
 
+#[[
 if (IPL_OS_WINDOWS AND IPL_CPU_X64)
     install(
         FILES       ${CMAKE_HOME_DIRECTORY}/deps/trueaudionext/bin/windows-x64/$<LOWER_CASE:$<CONFIG>>/TrueAudioNext.dll
@@ -1025,5 +1032,30 @@ if (IPL_OS_WINDOWS AND IPL_CPU_X64)
         DESTINATION lib/${IPL_BIN_SUBDIR}
     )
 endif()
+]]#
+
+export(EXPORT steam-audio_exports
+  NAMESPACE unofficial::steam-audio::
+  FILE ${CMAKE_CURRENT_BINARY_DIR}/steam-audioTargets.cmake
+)
+
+# required to resolve object libraries on import
+install(TARGETS core hrtf EXPORT steam-audio_exports)
+
+install(EXPORT steam-audio_exports
+  NAMESPACE unofficial::steam-audio::
+  FILE steam-audioTargets.cmake
+  DESTINATION share/steam-audio
+)
+
+include(CMakePackageConfigHelpers)
+configure_package_config_file(steam-audio-config.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/steam-audio-config.cmake
+  INSTALL_DESTINATION share/steam-audio)
+
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/steam-audio-config.cmake
+        DESTINATION share/steam-audio )
+
+
 
 include(CMakeListsInternal.txt OPTIONAL)

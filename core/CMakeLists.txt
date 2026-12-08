@@ -169,7 +169,7 @@ endif()
 
 # macOS flags
 if (IPL_OS_MACOS)
-    set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64")
+    set(CMAKE_OSX_ARCHITECTURES "${VCPKG_MACOS_ARCH}")
     set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13")
     add_compile_options(-Wno-extern-c-compat) # Suppress warning about empty API structs.
     add_compile_options(-Wno-unknown-attributes) # Suppress warning in FlatBuffers.
@@ -232,7 +232,7 @@ if (STEAMAUDIO_ENABLE_FFTS)
 endif()
 
 if (NOT FFT_LIBRARY)
-    find_package(PFFFT REQUIRED)
+    find_package(PFFFT CONFIG REQUIRED)
     set(FFT_LIBRARY PFFFT)
 endif()
 
@@ -244,8 +244,8 @@ if (STEAMAUDIO_ENABLE_MKL)
     endif()
 endif()
 
-find_package(MySOFA REQUIRED)
-find_package(FlatBuffers REQUIRED)
+find_package(mysofa CONFIG REQUIRED)
+find_package(FlatBuffers CONFIG REQUIRED)
 
 if (STEAMAUDIO_ENABLE_EMBREE)
     find_package(ISPC 1.12 EXACT)
