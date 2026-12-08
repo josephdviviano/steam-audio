@@ -29,14 +29,14 @@ HybridReverbEffect::HybridReverbEffect(const AudioSettings& audioSettings,
                                        const HybridReverbEffectSettings& effectSettings)
     : mFrameSize(audioSettings.frameSize)
     , mConvolutionEffect(audioSettings, OverlapSaveConvolutionEffectSettings{effectSettings.numChannels, effectSettings.irSize})
-    , mParametricEffect(audioSettings)
+    , mParametricEffect(audioSettings, effectSettings.numChannels)
     , mEQEffect(audioSettings)
     , mGainEffect(audioSettings)
     , mDelayEffect(audioSettings, DelayEffectSettings{2 * effectSettings.irSize})
     , mDelayTemp(1, audioSettings.frameSize)
     , mEQTemp(1, audioSettings.frameSize)
     , mGainTemp(1, audioSettings.frameSize)
-    , mReverbTemp(1, audioSettings.frameSize)
+    , mReverbTemp(std::min(effectSettings.numChannels, ReverbEffect::kMaxOutputs), audioSettings.frameSize)
 {
     reset();
 }
@@ -108,10 +108,7 @@ AudioEffectState HybridReverbEffect::apply(const HybridReverbEffectDirectParams&
 
     mParametricEffectState = mParametricEffect.apply(reverbParams, mGainTemp, mReverbTemp);
 
-    auto scalar = SphericalHarmonics::evaluate(0, 0, Vector3f{});
-    ArrayMath::scale(mFrameSize, mReverbTemp[0], scalar, mReverbTemp[0]);
-
-    ArrayMath::add(mFrameSize, out[0], mReverbTemp[0], out[0]);
+    addReverb(out);
 
     if (mConvolutionEffectState == AudioEffectState::TailRemaining ||
         mParametricEffectState == AudioEffectState::TailRemaining ||
@@ -180,10 +177,7 @@ AudioEffectState HybridReverbEffect::apply(const HybridReverbEffectParams& param
 
     mParametricEffectState = mParametricEffect.apply(reverbParams, mGainTemp, mReverbTemp);
 
-    auto scalar = SphericalHarmonics::evaluate(0, 0, Vector3f{});
-    ArrayMath::scale(mFrameSize, mReverbTemp[0], scalar, mReverbTemp[0]);
-
-    ArrayMath::add(mFrameSize, out[0], mReverbTemp[0], out[0]);
+    addReverb(out);
 
     if (mConvolutionEffectState == AudioEffectState::TailRemaining ||
         mParametricEffectState == AudioEffectState::TailRemaining ||
@@ -236,9 +230,7 @@ AudioEffectState HybridReverbEffect::tail(AudioBuffer& out)
             mParametricEffectState = mParametricEffect.tail(mReverbTemp);
         }
 
-        auto scalar = SphericalHarmonics::evaluate(0, 0, Vector3f{});
-        ArrayMath::scale(mFrameSize, mReverbTemp[0], scalar, mReverbTemp[0]);
-        ArrayMath::add(mFrameSize, out[0], mReverbTemp[0], out[0]);
+        addReverb(out);
     }
 
     if (mConvolutionEffectState == AudioEffectState::TailRemaining ||
@@ -252,6 +244,20 @@ AudioEffectState HybridReverbEffect::tail(AudioBuffer& out)
     else
     {
         return AudioEffectState::TailComplete;
+    }
+}
+
+// A diffuse field has the same energy in each orthonormal spherical harmonic channel. Each channel takes its own
+// uncorrelated output of the parametric reverb.
+void HybridReverbEffect::addReverb(AudioBuffer& out)
+{
+    auto scalar = SphericalHarmonics::evaluate(0, 0, Vector3f{});
+    auto numChannels = std::min(out.numChannels(), mReverbTemp.numChannels());
+
+    for (auto i = 0; i < numChannels; ++i)
+    {
+        ArrayMath::scale(mFrameSize, mReverbTemp[i], scalar, mReverbTemp[i]);
+        ArrayMath::add(mFrameSize, out[i], mReverbTemp[i], out[i]);
     }
 }
 

@@ -29,15 +29,18 @@ namespace ipl {
 
 HybridReverbEstimator::HybridReverbEstimator(float maxDuration,
                                              int samplingRate,
-                                             int frameSize)
+                                             int frameSize,
+                                             int maxOrder)
     : mMaxDuration(maxDuration)
     , mSamplingRate(samplingRate)
     , mFrameSize(frameSize)
     , mGainEffect(AudioSettings{samplingRate, frameSize})
     , mEQEffect(AudioSettings{samplingRate, frameSize})
-    , mReverbEffect(AudioSettings{samplingRate, frameSize})
+    , mReverbEffect(AudioSettings{samplingRate, frameSize}, SphericalHarmonics::numCoeffsForOrder(maxOrder))
     , mTempFrame(2, frameSize)
-    , mReverbIR(static_cast<int>(ceilf(maxDuration * samplingRate)))
+    , mReverbFrame(std::min(SphericalHarmonics::numCoeffsForOrder(maxOrder), ReverbEffect::kMaxOutputs), frameSize)
+    , mReverbIR(std::min(SphericalHarmonics::numCoeffsForOrder(maxOrder), ReverbEffect::kMaxOutputs),
+                static_cast<int>(ceilf(maxDuration * samplingRate)))
 {
     IIR filters[Bands::kNumBands];
     IIR::bandFilters(filters, samplingRate);
@@ -138,7 +141,7 @@ void HybridReverbEstimator::estimate(const EnergyField* energyField,
     }
     else
     {
-        estimateHybridEQFromIR(impulseResponse, transitionTime, overlapFraction, mSamplingRate, mReverbIR.data(), eqCoeffs);
+        estimateHybridEQFromIR(impulseResponse, transitionTime, overlapFraction, mSamplingRate, mReverbIR[0], eqCoeffs);
     }
 
     transitionTimeInSamples = static_cast<int>(ceilf(transitionTime * mSamplingRate));
@@ -157,10 +160,15 @@ void HybridReverbEstimator::estimate(const EnergyField* energyField,
         }
     }
 
+    // Each channel of the parametric reverb starts in the channel of the impulse response that it continues.
+    auto numReverbChannels = std::min(numChannels, static_cast<int>(mReverbIR.size(0)));
     for (auto i = rampStart; i < rampEnd; ++i)
     {
         auto alpha = static_cast<float>(rampEnd - i) / static_cast<float>(rampEnd - rampStart);
-        impulseResponse[0][i] -= (1.0f - sqrtf(1.0f - alpha)) * mReverbIR[i - rampStart];
+        for (auto j = 0; j < numReverbChannels; ++j)
+        {
+            impulseResponse[j][i] -= (1.0f - sqrtf(1.0f - alpha)) * mReverbIR[j][i - rampStart];
+        }
     }
 
     for (auto i = 0; i < numChannels; ++i)
@@ -214,6 +222,7 @@ void HybridReverbEstimator::calcReverbIR(int numSamples,
     AudioBuffer temp(2, mFrameSize, mTempFrame.data());
     AudioBuffer temp0(temp, 0);
     AudioBuffer temp1(temp, 1);
+    AudioBuffer reverbFrame(static_cast<int>(mReverbFrame.size(0)), mFrameSize, mReverbFrame.data());
 
     auto numSamplesLeft = numSamples;
     for (auto i = 0; i < numFrames; ++i)
@@ -234,12 +243,15 @@ void HybridReverbEstimator::calcReverbIR(int numSamples,
         ReverbEffectParams reverbParams{};
         reverbParams.reverb = &reverb;
 
-        mReverbEffect.apply(reverbParams, temp1, temp0);
+        mReverbEffect.apply(reverbParams, temp1, reverbFrame);
 
         auto numSamplesToCopy = std::min(mFrameSize, numSamplesLeft);
         numSamplesLeft -= numSamplesToCopy;
 
-        memcpy(&mReverbIR[i * mFrameSize], mTempFrame[0], numSamplesToCopy * sizeof(float));
+        for (auto j = 0; j < static_cast<int>(mReverbIR.size(0)); ++j)
+        {
+            memcpy(&mReverbIR[j][i * mFrameSize], mReverbFrame[j], numSamplesToCopy * sizeof(float));
+        }
     }
 }
 
