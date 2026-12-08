@@ -80,6 +80,7 @@ private:
 
     void calcDelaysForReverbTime(float reverbTime);
 
+    // The delay is the loop delay of a delay line: its length plus one frame.
     void calcAbsorptiveGains(const float* reverbTimes,
                              int delay,
                              float* gains);
