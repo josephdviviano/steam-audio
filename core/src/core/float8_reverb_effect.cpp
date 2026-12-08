@@ -29,7 +29,8 @@ namespace ipl {
 
 void IPL_FLOAT8_ATTR ReverbEffect::apply_float8(const float* reverbTimes,
                                 const float* in,
-                                float* out)
+                                float* const* out,
+                                int numOutputs)
 {
     PROFILE_FUNCTION();
 
@@ -38,8 +39,6 @@ void IPL_FLOAT8_ATTR ReverbEffect::apply_float8(const float* reverbTimes,
     {
         clampedReverbTimes[i] = std::max(0.1f, reverbTimes[i]);
     }
-
-    memset(out, 0, mFrameSize * sizeof(float));
 
     for (auto i = 0; i < kNumDelays; ++i)
     {
@@ -61,9 +60,12 @@ void IPL_FLOAT8_ATTR ReverbEffect::apply_float8(const float* reverbTimes,
     IIR iir[Bands::kNumBands];
     calcBandFilters(toneCorrectionGains, false, iir);
 
-    for (auto i = 0; i < Bands::kNumBands; ++i)
+    for (auto i = 0; i < mNumOutputs; ++i)
     {
-        mToneCorrection[i][mCurrent].setFilter(iir[i]);
+        for (auto j = 0; j < Bands::kNumBands; ++j)
+        {
+            mToneCorrection[i][j][mCurrent].setFilter(iir[j]);
+        }
     }
 
     for (auto i = 0; i < kNumDelays; ++i)
@@ -100,34 +102,13 @@ void IPL_FLOAT8_ATTR ReverbEffect::apply_float8(const float* reverbTimes,
         mDelayLines[i].put(mFrameSize, mXNew[i]);
     }
 
-    for (auto i = 1; i < kNumDelays; ++i)
-    {
-        ArrayMath::add(mFrameSize, mXOld[0], mXOld[i], mXOld[0]);
-    }
-
-    ArrayMath::scale(mFrameSize, mXOld[0], 1.0f / kNumDelays, mXOld[0]);
-
-    for (auto i = 0; i < mFrameSize; i += 8)
-    {
-        xOld[0] = float8::loadu(&mXOld[0][i]);
-
-        for (auto j = 0; j < kNumAllpasses; ++j)
-        {
-            xOld[0] = mAllpass[j].apply(xOld[0]);
-        }
-
-        float8::storeu(&out[i], xOld[0]);
-    }
-
-    for (auto i = 0; i < Bands::kNumBands; ++i)
-    {
-        mToneCorrection[i][mCurrent].apply(mFrameSize, out, out);
-    }
+    finishOutputs_float8(out, numOutputs);
 
     float8::avoidTransitionPenalty();
 }
 
-void IPL_FLOAT8_ATTR ReverbEffect::tail_float8(float* out)
+void IPL_FLOAT8_ATTR ReverbEffect::tail_float8(float* const* out,
+                                int numOutputs)
 {
     for (auto i = 0; i < kNumDelays; ++i)
     {
@@ -161,31 +142,35 @@ void IPL_FLOAT8_ATTR ReverbEffect::tail_float8(float* out)
         mDelayLines[i].put(mFrameSize, mXNew[i]);
     }
 
-    for (auto i = 1; i < kNumDelays; ++i)
-    {
-        ArrayMath::add(mFrameSize, mXOld[0], mXOld[i], mXOld[0]);
-    }
-
-    ArrayMath::scale(mFrameSize, mXOld[0], 1.0f / kNumDelays, mXOld[0]);
-
-    for (auto i = 0; i < mFrameSize; i += 8)
-    {
-        xOld[0] = float8::loadu(&mXOld[0][i]);
-
-        for (auto j = 0; j < kNumAllpasses; ++j)
-        {
-            xOld[0] = mAllpass[j].apply(xOld[0]);
-        }
-
-        float8::storeu(&out[i], xOld[0]);
-    }
-
-    for (auto i = 0; i < Bands::kNumBands; ++i)
-    {
-        mToneCorrection[i][mCurrent].apply(mFrameSize, out, out);
-    }
+    finishOutputs_float8(out, numOutputs);
 
     float8::avoidTransitionPenalty();
+}
+
+void IPL_FLOAT8_ATTR ReverbEffect::finishOutputs_float8(float* const* out,
+                                         int numOutputs)
+{
+    for (auto i = 0; i < numOutputs; ++i)
+    {
+        mixOutput(i, out[i]);
+
+        for (auto j = 0; j < mFrameSize; j += 8)
+        {
+            auto x = float8::loadu(&out[i][j]);
+
+            for (auto k = 0; k < kNumAllpasses; ++k)
+            {
+                x = mAllpass[i][k].apply(x);
+            }
+
+            float8::storeu(&out[i][j], x);
+        }
+
+        for (auto j = 0; j < Bands::kNumBands; ++j)
+        {
+            mToneCorrection[i][j][mCurrent].apply(mFrameSize, out[i], out[i]);
+        }
+    }
 }
 
 void IPL_FLOAT8_ATTR ReverbEffect::multiplyHadamardMatrix(const float8_t* in,
