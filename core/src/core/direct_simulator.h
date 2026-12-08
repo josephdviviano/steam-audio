@@ -59,6 +59,10 @@ struct DirectSoundPath
 
 // Encapsulates the state required to simulate direct sound, including distance attenuation, air absorption,
 // partial occlusion, and propagation delays.
+// Weight of the wall-thickness term in direct transmission. 0 ignores thickness. 1 applies it in full.
+void setTransmissionThicknessWeight(float weight);
+float transmissionThicknessWeight();
+
 class DirectSimulator
 {
 public:

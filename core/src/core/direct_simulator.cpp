@@ -16,6 +16,10 @@
 
 #include "direct_simulator.h"
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+
 namespace ipl {
 
 // --------------------------------------------------------------------------------------------------------------------
@@ -182,6 +186,25 @@ float DirectSimulator::volumetricOcclusion(const IScene& scene,
     return occlusion / numValidSamples;
 }
 
+namespace {
+std::atomic<float> gTransmissionThicknessWeight{1.0f};
+}
+
+void setTransmissionThicknessWeight(float weight)
+{
+    gTransmissionThicknessWeight.store(std::min(std::max(weight, 0.0f), 1.0f));
+}
+
+float transmissionThicknessWeight()
+{
+    return gTransmissionThicknessWeight.load();
+}
+
+// Transmission from the listener to the source. Rays alternate from both ends and collect up to numTransmissionRays
+// surfaces. A surface that faces the listener and the next surface, when that one faces the source, are the two faces
+// of one wall. Each face of a wall of thickness t scales its material's transmission by
+// min(1, referenceThickness / t) ^ weight. The result is the square root of the product over all surfaces, or the one
+// material for a single surface.
 void DirectSimulator::transmission(const IScene& scene,
                                    const Vector3f& listenerPosition,
                                    const Vector3f& sourcePosition,
@@ -190,84 +213,85 @@ void DirectSimulator::transmission(const IScene& scene,
 {
     assert(numTransmissionRays > 0);
 
-    // If, after finding a hit point, we want to continue tracing the ray towards the
-    // source, then offset the ray origin by this distance along the ray direction, to
-    // prevent self-intersection.
     constexpr auto kRayOffset = 1e-2f;
 
-    // We will alternate between tracing a ray from the listener to the source, and from the source to the listener.
-    // The motivation is that if the listener observes the source go behind an object, then that object's material is
-    // most relevant in terms of the expected amount of transmitted sound, even if there are multiple other occluders
-    // between the source and the listener.
     Ray rays[] = {
         Ray{listenerPosition, Vector3f::unitVector(sourcePosition - listenerPosition)},
         Ray{sourcePosition, Vector3f::unitVector(listenerPosition - sourcePosition)},
     };
 
+    struct Surface
+    {
+        float position; // Distance from the listener along the segment.
+        bool facesListener;
+        const Material* material;
+        float referenceThickness;
+        float scale;
+    };
+
+    vector<Surface> surfaces;
+    surfaces.reserve(numTransmissionRays);
+
     auto currentRayIndex = 0;
-    auto numHits = 0;
     float minDistances[] = {0.0f, 0.0f};
     auto maxDistance = (sourcePosition - listenerPosition).length();
 
-    // Product of the transmission coefficients of all hit points.
-    float accumulatedTransmission[Bands::kNumBands];
-    for (auto i = 0; i < Bands::kNumBands; ++i)
-    {
-        accumulatedTransmission[i] = 1.0f;
-    }
-
     for (auto i = 0; i < numTransmissionRays; ++i)
     {
-        // Select the ray we want to trace for this iteration.
         const auto& ray = rays[currentRayIndex];
         auto& minDistance = minDistances[currentRayIndex];
 
         auto hit = scene.closestHit(ray, minDistance, maxDistance);
-
-        // If there's nothing more between the ray origin and the source, stop.
         if (!hit.isValid())
             break;
 
-        numHits++;
+        const auto facesRayOrigin = Vector3f::dot(hit.normal, ray.direction) < 0.0f;
+        Surface surface;
+        surface.position = (currentRayIndex == 0) ? hit.distance : maxDistance - hit.distance;
+        surface.facesListener = (currentRayIndex == 0) ? facesRayOrigin : !facesRayOrigin;
+        surface.material = hit.material;
+        surface.referenceThickness = hit.referenceThickness;
+        surface.scale = 1.0f;
+        surfaces.push_back(surface);
 
-        // Accumulate the product of the transmission coefficients of all materials
-        // encountered so far.
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            accumulatedTransmission[j] *= hit.material->transmission[j];
-        }
-
-        // Calculate the origin of the next ray segment we'll trace, if any.
         minDistance = hit.distance + kRayOffset;
         if (minDistance >= maxDistance)
             break;
 
-        // If the total distance traveled by both rays is greater than the distance between the source and the
-        // listener, then the rays have crossed, so stop.
         if ((minDistances[0] + minDistances[1]) >= maxDistance)
             break;
 
-        // Switch to the other ray for the next iteration.
         currentRayIndex = 1 - currentRayIndex;
     }
 
-    if (numHits <= 1)
+    std::sort(surfaces.begin(), surfaces.end(),
+              [](const Surface& a, const Surface& b) { return a.position < b.position; });
+
+    const auto weight = transmissionThicknessWeight();
+    if (weight > 0.0f)
     {
-        // If we have only 1 hit, then use the transmission coefficients of that material.
-        // If we have no hits, this will automatically set the transmission coefficients to
-        // [1, 1, 1] (i.e., 100% transmission).
-        memcpy(transmissionFactors, accumulatedTransmission, Bands::kNumBands * sizeof(float));
-    }
-    else
-    {
-        // We have more than one hit, so set the total transmission to the square root of the
-        // product of the transmission coefficients of all hit points. This assumes that hit
-        // points occur in pairs, e.g. both sides of a solid wall, in which case we avoid
-        // double-counting the transmission due to both sides of the wall.
-        for (auto i = 0; i < Bands::kNumBands; ++i)
+        for (size_t i = 0; i + 1 < surfaces.size(); ++i)
         {
-            transmissionFactors[i] = sqrtf(accumulatedTransmission[i]);
+            if (!surfaces[i].facesListener || surfaces[i + 1].facesListener)
+                continue;
+
+            const auto thickness = surfaces[i + 1].position - surfaces[i].position;
+            for (auto* face : {&surfaces[i], &surfaces[i + 1]})
+            {
+                if (face->referenceThickness > 0.0f && thickness > face->referenceThickness)
+                    face->scale = powf(face->referenceThickness / thickness, weight);
+            }
+            ++i;
         }
+    }
+
+    for (auto i = 0; i < Bands::kNumBands; ++i)
+    {
+        auto product = 1.0f;
+        for (const auto& surface : surfaces)
+            product *= surface.material->transmission[i] * surface.scale;
+
+        transmissionFactors[i] = (surfaces.size() <= 1) ? product : sqrtf(product);
     }
 }
 
