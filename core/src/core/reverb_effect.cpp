@@ -16,6 +16,8 @@
 
 #include "reverb_effect.h"
 
+#include <random>
+
 #include "array_math.h"
 #include "delay.h"
 #include "profiler.h"
@@ -306,9 +308,12 @@ void ReverbEffect::calcDelaysForReverbTime(float reverbTime)
     auto delaySum = 0.15f * reverbTime * mSamplingRate;
     auto delayMin = static_cast<int>(delaySum / kNumDelays);
 
+    // A fixed sequence, so that every reverb with the same settings has the same delays on every platform.
+    std::minstd_rand randomGenerator;
+
     for (auto i = 0; i < kNumDelays; ++i)
     {
-        auto randomOffset = rand() % 101;
+        auto randomOffset = static_cast<int>(randomGenerator() % 101);
         mDelayValues[i] = nextPowerOfPrime(delayMin + randomOffset, primes[i]);
     }
 }
