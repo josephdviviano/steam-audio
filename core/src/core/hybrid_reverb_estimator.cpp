@@ -19,6 +19,7 @@
 #include "array_math.h"
 #include "profiler.h"
 #include "propagation_medium.h"
+#include "reconstructor.h"
 #include "sh.h"
 
 namespace ipl {
@@ -202,7 +203,7 @@ void HybridReverbEstimator::calcReverbIR(int numSamples,
         _eqCoeffs[i] = eqCoeffs[i];
     }
 
-    auto overallGain = 16.0f * SphericalHarmonics::evaluate(0, 0, Vector3f{});
+    auto overallGain = 16.0f * linearReconstructionScale(mSamplingRate) * SphericalHarmonics::evaluate(0, 0, Vector3f{});
     EQEffect::normalizeGains(_eqCoeffs, overallGain);
 
     Reverb reverb;

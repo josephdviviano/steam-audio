@@ -16,6 +16,7 @@
 
 #include "array_math.h"
 #include "hybrid_reverb_effect.h"
+#include "reconstructor.h"
 #include "sh.h"
 #include "profiler.h"
 
@@ -28,6 +29,7 @@ namespace ipl {
 HybridReverbEffect::HybridReverbEffect(const AudioSettings& audioSettings,
                                        const HybridReverbEffectSettings& effectSettings)
     : mFrameSize(audioSettings.frameSize)
+    , mTailGain(16.0f * linearReconstructionScale(audioSettings.samplingRate))
     , mConvolutionEffect(audioSettings, OverlapSaveConvolutionEffectSettings{effectSettings.numChannels, effectSettings.irSize})
     , mParametricEffect(audioSettings)
     , mEQEffect(audioSettings)
@@ -85,7 +87,7 @@ AudioEffectState HybridReverbEffect::apply(const HybridReverbEffectDirectParams&
         _eqCoeffs[i] = params.eqCoeffs[i];
     }
 
-    auto gain = 16.0f;
+    auto gain = mTailGain;
     EQEffect::normalizeGains(_eqCoeffs, gain);
 
     DelayEffectParams delayParams{};
@@ -157,7 +159,7 @@ AudioEffectState HybridReverbEffect::apply(const HybridReverbEffectParams& param
         _eqCoeffs[i] = params.eqCoeffs[i];
     }
 
-    auto gain = 16.0f;
+    auto gain = mTailGain;
     EQEffect::normalizeGains(_eqCoeffs, gain);
 
     DelayEffectParams delayParams{};

@@ -85,6 +85,7 @@ public:
 
 private:
     int mFrameSize;
+    float mTailGain;
     OverlapSaveConvolutionEffect mConvolutionEffect;
     ReverbEffect mParametricEffect;
     EQEffect mEQEffect;
