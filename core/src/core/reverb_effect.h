@@ -39,7 +39,12 @@ class ReverbEffect
 public:
     static float sMinAbsorptiveGain;
 
-    ReverbEffect(const AudioSettings& audioSettings);
+    // The maximum number of outputs.
+    static constexpr int kMaxOutputs = 16;
+
+    // Each output carries the same reverb, uncorrelated with the other outputs.
+    ReverbEffect(const AudioSettings& audioSettings,
+                 int numOutputs = 1);
 
     void reset();
 
@@ -57,19 +62,20 @@ public:
     int maxLoopDelay() const;
 
 private:
-    static constexpr int kNumDelays = 16;
+    static constexpr int kNumDelays = kMaxOutputs;
     static constexpr int kNumAllpasses = 4;
     static constexpr float kToneCorrectionWeight = 0.5f;
 
     int mSamplingRate;
     int mFrameSize;
+    int mNumOutputs;
     int mDelayValues[kNumDelays];
     Delay mDelayLines[kNumDelays];
     int mCurrent;
     bool mIsFirstFrame;
-    Allpass mAllpass[kNumAllpasses];
+    Allpass mAllpass[kMaxOutputs][kNumAllpasses];
     IIRFilterer mAbsorptive[kNumDelays][Bands::kNumBands][2];
-    IIRFilterer mToneCorrection[Bands::kNumBands][2];
+    IIRFilterer mToneCorrection[kMaxOutputs][Bands::kNumBands][2];
     float mBandGainSolver[Bands::kNumBands][Bands::kNumBands];
     Array<float, 2> mXOld;
     Array<float, 2> mXNew;
@@ -78,9 +84,11 @@ private:
 
     void (ReverbEffect::* mApplyDispatch)(const float* reverbTimes,
                                           const float* in,
-                                          float* out);
+                                          float* const* out,
+                                          int numOutputs);
 
-    void (ReverbEffect::* mTailDispatch)(float* out);
+    void (ReverbEffect::* mTailDispatch)(float* const* out,
+                                         int numOutputs);
 
     void calcDelaysForReverbTime(float reverbTime);
 
@@ -105,14 +113,27 @@ private:
 
     void apply_float4(const float* reverbTimes,
                       const float* in,
-                      float* out);
+                      float* const* out,
+                      int numOutputs);
 
     void apply_float8(const float* reverbTimes,
                       const float* in,
-                      float* out);
+                      float* const* out,
+                      int numOutputs);
 
-    void tail_float4(float* out);
-    void tail_float8(float* out);
+    void tail_float4(float* const* out,
+                     int numOutputs);
+    void tail_float8(float* const* out,
+                     int numOutputs);
+
+    // Mixes the delay lines into one output, before its allpasses and tone correction.
+    void mixOutput(int output,
+                   float* out) const;
+
+    void finishOutputs_float4(float* const* out,
+                              int numOutputs);
+    void finishOutputs_float8(float* const* out,
+                              int numOutputs);
 
     static void multiplyHadamardMatrix(const float4_t* in,
                                        float4_t* out);
