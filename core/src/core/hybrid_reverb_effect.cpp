@@ -29,7 +29,7 @@ namespace ipl {
 HybridReverbEffect::HybridReverbEffect(const AudioSettings& audioSettings,
                                        const HybridReverbEffectSettings& effectSettings)
     : mFrameSize(audioSettings.frameSize)
-    , mTailGain(16.0f * linearReconstructionScale(audioSettings.samplingRate))
+    , mTailGain(16.0f)
     , mConvolutionEffect(audioSettings, OverlapSaveConvolutionEffectSettings{effectSettings.numChannels, effectSettings.irSize})
     , mParametricEffect(audioSettings, effectSettings.numChannels)
     , mEQEffect(audioSettings)
