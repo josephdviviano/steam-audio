@@ -30,7 +30,7 @@ HybridReverbEffect::HybridReverbEffect(const AudioSettings& audioSettings,
                                        const HybridReverbEffectSettings& effectSettings)
     : mFrameSize(audioSettings.frameSize)
     , mConvolutionEffect(audioSettings, OverlapSaveConvolutionEffectSettings{effectSettings.numChannels, effectSettings.irSize})
-    , mParametricEffect(audioSettings, effectSettings.numChannels)
+    , mParametricEffect(audioSettings, effectSettings.numChannels, false)
     , mEQEffect(audioSettings)
     , mGainEffect(audioSettings)
     , mDelayEffect(audioSettings, DelayEffectSettings{2 * effectSettings.irSize})

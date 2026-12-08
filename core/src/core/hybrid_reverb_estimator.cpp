@@ -37,7 +37,7 @@ HybridReverbEstimator::HybridReverbEstimator(float maxDuration,
     , mFrameSize(frameSize)
     , mGainEffect(AudioSettings{samplingRate, frameSize})
     , mEQEffect(AudioSettings{samplingRate, frameSize})
-    , mReverbEffect(AudioSettings{samplingRate, frameSize}, SphericalHarmonics::numCoeffsForOrder(maxOrder))
+    , mReverbEffect(AudioSettings{samplingRate, frameSize}, SphericalHarmonics::numCoeffsForOrder(maxOrder), false)
     , mTempFrame(2, frameSize)
     , mReverbFrame(std::min(SphericalHarmonics::numCoeffsForOrder(maxOrder), ReverbEffect::kMaxOutputs), frameSize)
     , mReverbIR(std::min(SphericalHarmonics::numCoeffsForOrder(maxOrder), ReverbEffect::kMaxOutputs),
