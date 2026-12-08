@@ -95,11 +95,22 @@ public:
 // ProbeBatch
 // ---------------------------------------------------------------------------------------------------------------------
 
+// Two probes that a path bake links whatever lies between them, and the gate between them.
+struct ForcedProbeEdge
+{
+    int from;
+    int to;
+    int gate;
+};
+
 class ProbeBatch
 {
 public:
     ProbeBatch()
     {}
+
+    // The edges that the next path bake adds to its visibility graph.
+    vector<ForcedProbeEdge> mForcedEdges;
 
     ProbeBatch(const Serialized::ProbeBatch* serializedObject);
 

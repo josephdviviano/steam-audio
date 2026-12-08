@@ -219,6 +219,20 @@ BakedPathData::BakedPathData(const IScene& scene,
 
     threadPool.process(jobGraph, [progressCallback, callbackUserData](float percentComplete) { progressCallback(percentComplete, callbackUserData); });
 
+    for (const auto& edge : probes.mForcedEdges)
+    {
+        if (edge.from < 0 || edge.to < 0 || edge.from >= probes.numProbes() || edge.to >= probes.numProbes() || edge.from == edge.to)
+            continue;
+
+        mForcedEdges.push_back(edge);
+        if (mVisGraph->hasEdge(edge.from, edge.to))
+            continue;
+
+        auto cost = (probes[edge.from].influence.center - probes[edge.to].influence.center).length();
+        mVisGraph->mAdjacent[edge.from].push_back(ProbeVisibilityGraph::AdjacencyListEntry{edge.to, cost});
+        mVisGraph->mAdjacent[edge.to].push_back(ProbeVisibilityGraph::AdjacencyListEntry{edge.from, cost});
+    }
+
     // Next, using multiple threads, calculate shortest paths between every pair of probes.
     PathFinder pathFinder(probes, numThreads);
     Array<ProbePath, 2> probePaths(probes.numProbes(), probes.numProbes());
@@ -418,6 +432,12 @@ BakedPathData::BakedPathData(const Serialized::BakedPathingData* serializedObjec
         auto index = serializedObject->path_indices()->Get(i);
         mBakedPathRefs.flatData()[index].index = serializedObject->paths()->Get(i);
     }
+
+    if (auto forced = serializedObject->forced_edges())
+    {
+        for (auto i = 0u; i + 2 < forced->Length(); i += 3)
+            mForcedEdges.push_back(ForcedProbeEdge{forced->Get(i), forced->Get(i + 1), forced->Get(i + 2)});
+    }
 }
 
 SoundPath BakedPathData::lookupShortestPath(int start,
@@ -497,6 +517,9 @@ uint64_t BakedPathData::serializedSize() const
     // vis graph
     size += mVisGraph->serializedSize();
 
+    // forced edges
+    size += mForcedEdges.size() * 3 * sizeof(int32_t);
+
     // # valid SoundPaths
     size += sizeof(int32_t);
 
@@ -574,7 +597,17 @@ flatbuffers::Offset<Serialized::BakedPathingData> BakedPathData::serialize(Seria
     auto pathIndicesOffset = fbb.CreateVector(pathIndices.data(), pathIndices.size());
     auto pathsOffset = fbb.CreateVector(paths.data(), paths.size());
 
-    return Serialized::CreateBakedPathingData(fbb, visGraphOffset, soundPathsOffset, pathIndicesOffset, pathsOffset);
+    vector<int32_t> forced;
+    forced.reserve(mForcedEdges.size() * 3);
+    for (const auto& edge : mForcedEdges)
+    {
+        forced.push_back(edge.from);
+        forced.push_back(edge.to);
+        forced.push_back(edge.gate);
+    }
+    auto forcedOffset = fbb.CreateVector(forced.data(), forced.size());
+
+    return Serialized::CreateBakedPathingData(fbb, visGraphOffset, soundPathsOffset, pathIndicesOffset, pathsOffset, forcedOffset);
 }
 
 void BakedPathData::updateVisGraphCosts(const ProbeBatch& probeBatch)
