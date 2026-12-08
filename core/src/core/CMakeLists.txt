@@ -449,6 +449,7 @@ add_library(core OBJECT
     api_baking.cpp
     api_simulator.h
     api_simulator.cpp
+    door_path_context.cpp
     api_advanced_simulation.cpp
     api_validation_layer.cpp
     api_energy_field.h
@@ -1018,7 +1019,8 @@ if(BUILD_SHARED_LIBS)
 endif()
 
 install(
-    FILES       ${CMAKE_CURRENT_SOURCE_DIR}/phonon.h
+    FILES       ${CMAKE_CURRENT_SOURCE_DIR}/phonon_paths.h
+                ${CMAKE_CURRENT_SOURCE_DIR}/phonon.h
                 ${CMAKE_CURRENT_BINARY_DIR}/phonon_version.h
                 ${CMAKE_CURRENT_SOURCE_DIR}/phonon_interfaces.h
     DESTINATION include

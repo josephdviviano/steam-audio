@@ -48,7 +48,8 @@ void PathFinder::findAllShortestPaths(const IScene& scene,
                                       float threshold,
                                       float pathRange,
                                       int threadIndex,
-                                      ProbePath* paths) const
+                                      ProbePath* paths,
+                                      float spatialRange) const
 {
     PROFILE_FUNCTION();
 
@@ -76,6 +77,9 @@ void PathFinder::findAllShortestPaths(const IScene& scene,
         for (const auto& entry : visGraph.mAdjacent[u])
         {
             auto v = entry.index;
+            const auto offset = probes[v].influence.center - probes[start].influence.center;
+            if (spatialRange > 0.0f && Vector3f::dot(offset, offset) > spatialRange * spatialRange)
+                continue;
             auto newCost = mCosts[threadIndex][u] + entry.cost;
 
             if (newCost > pathRange)
@@ -90,6 +94,8 @@ void PathFinder::findAllShortestPaths(const IScene& scene,
             }
         }
     }
+
+    if (!paths) return;
 
     for (auto i = 0; i < probes.numProbes(); ++i)
     {
