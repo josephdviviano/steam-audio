@@ -47,15 +47,7 @@ void IPL_FLOAT8_ATTR ReverbEffect::apply_float8(const float* reverbTimes,
         calcAbsorptiveGains(clampedReverbTimes, mDelayValues[i] + mFrameSize, absorptiveGains);
 
         IIR iir[Bands::kNumBands];
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            if (j == 0)
-                iir[j] = IIR::lowShelf(Bands::kHighCutoffFrequencies[j], absorptiveGains[j], mSamplingRate);
-            else if (j == Bands::kNumBands - 1)
-                iir[j] = IIR::highShelf(Bands::kLowCutoffFrequencies[j], absorptiveGains[j], mSamplingRate);
-            else
-                iir[j] = IIR::peaking(Bands::kLowCutoffFrequencies[j], Bands::kHighCutoffFrequencies[j], absorptiveGains[j], mSamplingRate);
-        }
+        calcBandFilters(absorptiveGains, true, iir);
 
         for (auto j = 0; j < Bands::kNumBands; ++j)
         {
@@ -67,15 +59,7 @@ void IPL_FLOAT8_ATTR ReverbEffect::apply_float8(const float* reverbTimes,
     calcToneCorrectionGains(clampedReverbTimes, toneCorrectionGains);
 
     IIR iir[Bands::kNumBands];
-    for (auto j = 0; j < Bands::kNumBands; ++j)
-    {
-        if (j == 0)
-            iir[j] = IIR::lowShelf(Bands::kHighCutoffFrequencies[j], toneCorrectionGains[j], mSamplingRate);
-        else if (j == Bands::kNumBands - 1)
-            iir[j] = IIR::highShelf(Bands::kLowCutoffFrequencies[j], toneCorrectionGains[j], mSamplingRate);
-        else
-            iir[j] = IIR::peaking(Bands::kLowCutoffFrequencies[j], Bands::kHighCutoffFrequencies[j], toneCorrectionGains[j], mSamplingRate);
-    }
+    calcBandFilters(toneCorrectionGains, false, iir);
 
     for (auto i = 0; i < Bands::kNumBands; ++i)
     {
