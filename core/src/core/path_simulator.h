@@ -77,6 +77,25 @@ public:
         float visRange, bool enableValidation, bool findAlternatePaths, bool simplifyPaths, bool realTimeVis,
         ProbePath& probePath, ValidationRayVisualizationCallback validationRayVisualization, void* userData);
 
+
+    // Evaluates retained native paths without repeating path discovery.
+    static void evaluatePaths(const Vector3f& source, const Vector3f& listener,
+                              const ProbeBatch& probes, int* starts, int* ends,
+                              int count, SoundPath* paths, float* weights, int order,
+                              const DistanceAttenuationModel& distance,
+                              const DeviationModel& deviation, float* eq, float* sh,
+                              bool normalizeGroupWeights) {
+        calcAmbisonicsCoeffsForPaths(source, listener, probes, starts, ends,
+                                    count, paths, weights, order, distance, sh);
+        vector<float> eqWeights(count);
+        float total = 0.0f;
+        for (int i = 0; i < count; ++i) total += weights[i];
+        for (int i = 0; i < count; ++i) eqWeights[i] = total > 0.0f ? weights[i]/total : 0.0f;
+        calcEQForPaths(probes, starts, ends, count, paths,
+                       normalizeGroupWeights ? eqWeights.data() : weights,
+                       deviation, eq, nullptr);
+    }
+
 private:
     ProbeVisibilityTester mVisTester; // A visibility tester.
     PathFinder mPathFinder; // A path finder, used to find alternate paths at run-time if needed.

@@ -77,6 +77,9 @@ public:
 
     vector<vector<AdjacencyListEntry>> mAdjacent; // The graph, represented as an adjacency list.
 
+    ProbeVisibilityGraph(const ProbeVisibilityGraph& other)
+        : mAdjacent(other.mAdjacent), mNumJobsRemaining(0) {}
+
     // Computes a visibility graph given an array of probes (more precisely, pointers to probes).
     ProbeVisibilityGraph(const IScene& scene,
                          const ProbeBatch& probes,
