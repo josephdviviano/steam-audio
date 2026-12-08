@@ -16,7 +16,7 @@
 
 #include "fft.h"
 
-#include <pffft.h>
+#include <pffft/pffft.h>
 
 #include "array.h"
 #include "array_math.h"

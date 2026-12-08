@@ -84,7 +84,10 @@ public:
     int numTailSamplesRemaining() const;
 
 private:
+    void addReverb(AudioBuffer& out);
+
     int mFrameSize;
+    float mTailGain;
     OverlapSaveConvolutionEffect mConvolutionEffect;
     ReverbEffect mParametricEffect;
     EQEffect mEQEffect;

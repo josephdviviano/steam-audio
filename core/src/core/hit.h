@@ -34,6 +34,7 @@ public:
     int materialIndex; // The material index at the hit point.
     Vector3f normal; // The surface normal at the hit point.
     const Material* material; // The material at the hit point.
+    float referenceThickness; // The thickness, in meters, that the material's transmission describes. 0 if unknown.
 
     Hit()
         : distance(std::numeric_limits<float>::infinity())
@@ -42,6 +43,7 @@ public:
         , materialIndex(-1)
         , normal(Vector3f::kZero)
         , material(nullptr)
+        , referenceThickness(0.0f)
     {}
 
     bool isValid() const

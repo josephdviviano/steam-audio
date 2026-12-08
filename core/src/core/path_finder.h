@@ -71,6 +71,9 @@ public:
     PathFinder(const ProbeBatch& probes,
                int numThreads);
 
+    int treeParent(int threadIndex, int probe) const { return mParents[threadIndex][probe]; }
+    float treeCost(int threadIndex, int probe) const { return mCosts[threadIndex][probe]; }
+
     // Finds shortest paths from the start probe to every other probe. Intended for use when baking paths as a
     // preprocess.
     void findAllShortestPaths(const IScene& scene,
@@ -81,7 +84,8 @@ public:
                               float threshold,
                               float pathRange,
                               int threadIndex,
-                              ProbePath* paths) const;
+                              ProbePath* paths,
+                              float spatialRange = 0.0f) const;
 
     // Finds the shortest path from the start probe to the end probe. Intended for use when recalculating paths
     // on the fly.

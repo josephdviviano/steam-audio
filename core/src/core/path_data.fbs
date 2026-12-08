@@ -33,4 +33,5 @@ table BakedPathingData {
 	unique_paths:[SoundPath];
 	path_indices:[int32];
 	paths:[int32];
+	forced_edges:[int32];
 }

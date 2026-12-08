@@ -187,8 +187,15 @@ public:
 
     void updateVisGraphCosts(const ProbeBatch& probeBatch);
 
+    // The edges that the bake added whatever lay between their probes.
+    const vector<ForcedProbeEdge>& forcedEdges() const
+    {
+        return mForcedEdges;
+    }
+
 private:
     unique_ptr<ProbeVisibilityGraph> mVisGraph; // The visibility graph.
+    vector<ForcedProbeEdge> mForcedEdges;
     Array<SoundPath> mUniqueBakedPaths; // The unique SoundPaths.
     Array<SoundPathRef, 2> mBakedPathRefs; // SoundPathRefs for SoundPaths between every pair of probes.
     bool mNeedsUpdate;

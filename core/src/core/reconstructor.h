@@ -33,6 +33,10 @@ enum class ReconstructionType
     Linear
 };
 
+// Amplitude scale for linear reconstruction, so that each bin of the impulse response carries the energy of the field
+// in the units of the direct path.
+float linearReconstructionScale(int samplingRate);
+
 // Represents the state necessary to reconstruct an Ambisonics impulse response from an Ambisonics energy field.
 class IReconstructor
 {
@@ -77,10 +81,18 @@ public:
                              int order) override;
 
 private:
+    static void calcLinearGains(const EnergyField& energyField,
+                                int numChannels,
+                                int channel,
+                                int band,
+                                int bin,
+                                float& sharedGain,
+                                float& ownGain);
+
     float mMaxDuration;
     int mMaxOrder;
     int mSamplingRate;
-    Array<float, 2> mWhiteNoise;
+    Array<float, 3> mWhiteNoise;
     Array<float, 2> mBandIRs;
     Array<IIRFilterer> mFilters;
 };

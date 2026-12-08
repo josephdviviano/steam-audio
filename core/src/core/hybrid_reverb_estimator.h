@@ -34,7 +34,8 @@ class HybridReverbEstimator
 public:
     HybridReverbEstimator(float maxDuration,
                           int samplingRate,
-                          int frameSize);
+                          int frameSize,
+                          int maxOrder);
 
     void estimate(const EnergyField* energyField,
                   const Reverb& reverb,
@@ -53,7 +54,9 @@ private:
     EQEffect mEQEffect;
     ReverbEffect mReverbEffect;
     Array<float, 2> mTempFrame;
-    Array<float> mReverbIR;
+    Array<float, 2> mReverbFrame;
+    Array<float, 2> mReverbIR;
+    Array<float> mBandTemp;
     IIRFilterer mBandpassFilters[Bands::kNumBands];
 
     int estimateDelay(float transitionTime, float overlapFraction);
@@ -61,6 +64,19 @@ private:
     void calcReverbIR(int numSamples,
                       const float* eqCoeffs,
                       const float* reverbTimes);
+
+    void matchReverbLevel(const float* ir,
+                          int rampStart,
+                          int numRampSamples,
+                          const float* reverbTimes,
+                          float* eqCoeffs);
+
+    bool calcBandLevel(int band,
+                       const float* signal,
+                       int windowStart,
+                       int windowSize,
+                       int origin,
+                       float& logPower);
 
     void estimateHybridEQFromIR(const ImpulseResponse& ir,
                                 float transitionTime,

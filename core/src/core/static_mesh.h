@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include "bvh.h"
 
 #include "static_mesh.fbs.h"
@@ -107,6 +109,12 @@ public:
         return mMaterials.data();
     }
 
+    // Sets, per material, the thickness in meters that its transmission describes. 0 leaves a material unscaled.
+    void setReferenceThickness(const float* thickness, int count)
+    {
+        mReferenceThickness.assign(thickness, thickness + count);
+    }
+
     Hit closestHit(const Ray& ray,
                    float minDistance,
                    float maxDistance) const;
@@ -126,6 +134,7 @@ private:
     BVH mBVH;
     Array<int> mMaterialIndices;
     Array<Material> mMaterials;
+    std::vector<float> mReferenceThickness;
 };
 
 }

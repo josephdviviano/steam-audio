@@ -129,6 +129,8 @@ Hit StaticMesh::closestHit(const Ray& ray,
         hit.normal = mMesh.normal(hit.triangleIndex);
         hit.materialIndex = mMaterialIndices[hit.triangleIndex];
         hit.material = &mMaterials[hit.materialIndex];
+        if (hit.materialIndex >= 0 && hit.materialIndex < static_cast<int>(mReferenceThickness.size()))
+            hit.referenceThickness = mReferenceThickness[hit.materialIndex];
     }
 
     return hit;
