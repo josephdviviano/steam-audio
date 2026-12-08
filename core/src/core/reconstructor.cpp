@@ -71,6 +71,15 @@ Reconstructor::Reconstructor(float maxDuration,
     }
 }
 
+float linearReconstructionScale(int samplingRate)
+{
+    auto numSamplesPerBin = static_cast<int>(ceilf(EnergyField::kBinDuration * samplingRate));
+    // Unscaled, every sample of a bin carries the bin's energy, so a bin of N samples of noise (variance 1/3) holds
+    // N / 3 times that energy. The field is in intensity units, 1 / (4 pi d^2) for a unit source, while the direct
+    // path is 1 / d^2: the impulse response needs 4 pi times the field's energy. So scale^2 = 4 pi / (N / 3).
+    return sqrtf(12.0f * Math::kPi / static_cast<float>(numSamplesPerBin));
+}
+
 void Reconstructor::reconstruct(int numIRs,
                                 const EnergyField* const* energyFields,
                                 const float* const* distanceAttenuationCorrectionCurves,
@@ -94,6 +103,7 @@ void Reconstructor::reconstruct(int numIRs,
         auto numSamplesPerBin = static_cast<int>(ceilf(EnergyField::kBinDuration * mSamplingRate));
         numSamples = std::min({ impulseResponse.numSamples(), numSamples });
         auto numBins = std::min({ energyField.numBins(), static_cast<int>(ceilf(static_cast<float>(numSamples) / static_cast<float>(numSamplesPerBin))) });
+        auto linearScale = linearReconstructionScale(mSamplingRate);
 
         impulseResponses[i]->reset();
 
@@ -131,6 +141,8 @@ void Reconstructor::reconstruct(int numIRs,
 
                             mBandIRs[iBand][iSample] = sampleEnergy * mWhiteNoise[iBand][iSample];
                         }
+
+                        normalization = linearScale;
                     }
                     else if (type == ReconstructionType::Gaussian)
                     {
