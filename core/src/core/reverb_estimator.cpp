@@ -17,6 +17,7 @@
 #include "reverb_estimator.h"
 
 #include "array_math.h"
+#include "propagation_medium.h"
 #include "profiler.h"
 
 namespace ipl {
@@ -168,7 +169,9 @@ float ReverbEstimator::reverbTime(const float* histogram,
     auto x = 0.0f;
     for (auto i = 0; i < numBins; ++i)
     {
-        totalEnergy += histogram[i] * airAbsorption.evaluate(x, band);
+        // The air absorption model gives an amplitude gain over a distance.
+        auto airGain = airAbsorption.evaluate(x * PropagationMedium::kSpeedOfSound, band);
+        totalEnergy += histogram[i] * airGain * airGain;
         x += EnergyField::kBinDuration;
     }
 
@@ -188,7 +191,8 @@ float ReverbEstimator::reverbTime(const float* histogram,
     // convert it to log-scale in order to fit a line to the EDC.
     for (auto i = numBins - 1; i >= 0; --i)
     {
-        energy += histogram[i] * airAbsorption.evaluate(x, band);
+        auto airGain = airAbsorption.evaluate(x * PropagationMedium::kSpeedOfSound, band);
+        energy += histogram[i] * airGain * airGain;
         auto y = log10f(energy / totalEnergy);
 
         // Use least-squares fitting to fit a line to the EDC. We only consider points on the EDC
