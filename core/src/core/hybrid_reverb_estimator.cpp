@@ -113,6 +113,7 @@ void HybridReverbEstimator::estimateHybridEQFromIR(const ImpulseResponse& ir,
 
 void HybridReverbEstimator::estimate(const EnergyField* energyField,
                                      const Reverb& reverb,
+                                     const AirAbsorptionModel& airAbsorption,
                                      ImpulseResponse& impulseResponse,
                                      float transitionTime,
                                      float overlapFraction,
@@ -135,9 +136,12 @@ void HybridReverbEstimator::estimate(const EnergyField* energyField,
     if (energyField)
     {
         auto cutoffBin = static_cast<int>(ceilf(((1.0f - overlapFraction) * transitionTime) / EnergyField::kBinDuration));
+        // The field holds no air loss: the impulse response gets it at reconstruction, at the same distance.
+        auto numSamplesPerBin = static_cast<int>(ceilf(EnergyField::kBinDuration * mSamplingRate));
+        auto distance = PropagationMedium::kSpeedOfSound * ((cutoffBin + 0.5f) * numSamplesPerBin * (1.0f / mSamplingRate));
         for (auto i = 0; i < Bands::kNumBands; ++i)
         {
-            eqCoeffs[i] = sqrtf(4.0f * Math::kPi * (*energyField)[0][i][cutoffBin]);
+            eqCoeffs[i] = sqrtf(4.0f * Math::kPi * (*energyField)[0][i][cutoffBin]) * airAbsorption.evaluate(distance, i);
         }
     }
     else
