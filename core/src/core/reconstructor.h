@@ -81,13 +81,6 @@ public:
                              int order) override;
 
 private:
-    float mMaxDuration;
-    int mMaxOrder;
-    int mSamplingRate;
-    Array<float, 3> mWhiteNoise;
-    Array<float, 2> mBandIRs;
-    Array<IIRFilterer> mFilters;
-
     static void calcLinearGains(const EnergyField& energyField,
                                 int numChannels,
                                 int channel,
@@ -95,6 +88,13 @@ private:
                                 int bin,
                                 float& sharedGain,
                                 float& ownGain);
+
+    float mMaxDuration;
+    int mMaxOrder;
+    int mSamplingRate;
+    Array<float, 3> mWhiteNoise;
+    Array<float, 2> mBandIRs;
+    Array<IIRFilterer> mFilters;
 };
 
 }
