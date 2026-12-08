@@ -143,7 +143,7 @@ void ReverbEffect::apply_float4(const float* reverbTimes,
     for (auto i = 0; i < kNumDelays; ++i)
     {
         float absorptiveGains[Bands::kNumBands];
-        calcAbsorptiveGains(clampedReverbTimes, mDelayValues[i], absorptiveGains);
+        calcAbsorptiveGains(clampedReverbTimes, mDelayValues[i] + mFrameSize, absorptiveGains);
 
         IIR iir[Bands::kNumBands];
         for (auto j = 0; j < Bands::kNumBands; ++j)
