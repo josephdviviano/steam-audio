@@ -304,6 +304,11 @@ void ReverbEffect::calcDelaysForReverbTime(float reverbTime)
     }
 }
 
+int ReverbEffect::maxLoopDelay() const
+{
+    return *std::max_element(mDelayValues, mDelayValues + kNumDelays) + mFrameSize;
+}
+
 namespace {
 
 // The band whose filter is a broadband gain, so that equal band gains give a flat response.
