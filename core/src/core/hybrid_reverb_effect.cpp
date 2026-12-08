@@ -29,7 +29,6 @@ namespace ipl {
 HybridReverbEffect::HybridReverbEffect(const AudioSettings& audioSettings,
                                        const HybridReverbEffectSettings& effectSettings)
     : mFrameSize(audioSettings.frameSize)
-    , mTailGain(16.0f)
     , mConvolutionEffect(audioSettings, OverlapSaveConvolutionEffectSettings{effectSettings.numChannels, effectSettings.irSize})
     , mParametricEffect(audioSettings, effectSettings.numChannels)
     , mEQEffect(audioSettings)
@@ -40,6 +39,7 @@ HybridReverbEffect::HybridReverbEffect(const AudioSettings& audioSettings,
     , mGainTemp(1, audioSettings.frameSize)
     , mReverbTemp(std::min(effectSettings.numChannels, ReverbEffect::kMaxOutputs), audioSettings.frameSize)
 {
+    mTailGain = hybridTailGain(audioSettings.samplingRate, mParametricEffect.loopDelaySum());
     reset();
 }
 

@@ -58,6 +58,9 @@ public:
 
     int numTailSamplesRemaining() const { return mNumTailFramesRemaining * mFrameSize; }
 
+    // The samples of all loops: each delay line plus the frame that it waits in.
+    int loopDelaySum() const;
+
 private:
     static constexpr int kNumDelays = kMaxOutputs;
     static constexpr int kNumAllpasses = 4;

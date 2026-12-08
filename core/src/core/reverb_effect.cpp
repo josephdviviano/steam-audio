@@ -323,6 +323,17 @@ void ReverbEffect::finishOutputs_float4(float* const* out,
     }
 }
 
+int ReverbEffect::loopDelaySum() const
+{
+    auto sum = 0;
+    for (auto i = 0; i < kNumDelays; ++i)
+    {
+        sum += mDelayValues[i] + mFrameSize;
+    }
+
+    return sum;
+}
+
 void ReverbEffect::calcDelaysForReverbTime(float reverbTime)
 {
     int const primes[kNumDelays] = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53};

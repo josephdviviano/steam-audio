@@ -211,7 +211,7 @@ void HybridReverbEstimator::calcReverbIR(int numSamples,
         _eqCoeffs[i] = eqCoeffs[i];
     }
 
-    auto overallGain = 16.0f * SphericalHarmonics::evaluate(0, 0, Vector3f{});
+    auto overallGain = hybridTailGain(mSamplingRate, mReverbEffect.loopDelaySum()) * SphericalHarmonics::evaluate(0, 0, Vector3f{});
     EQEffect::normalizeGains(_eqCoeffs, overallGain);
 
     Reverb reverb;
