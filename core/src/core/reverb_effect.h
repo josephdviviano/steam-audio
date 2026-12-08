@@ -67,6 +67,7 @@ private:
     Allpass mAllpass[kNumAllpasses];
     IIRFilterer mAbsorptive[kNumDelays][Bands::kNumBands][2];
     IIRFilterer mToneCorrection[Bands::kNumBands][2];
+    float mBandGainSolver[Bands::kNumBands][Bands::kNumBands];
     Array<float, 2> mXOld;
     Array<float, 2> mXNew;
     Reverb mPrevReverb;
@@ -79,6 +80,15 @@ private:
     void (ReverbEffect::* mTailDispatch)(float* out);
 
     void calcDelaysForReverbTime(float reverbTime);
+
+    void calcBandGainSolver();
+
+    IIR calcBandFilter(int band,
+                       float gain) const;
+
+    void calcBandFilters(const float* gains,
+                         bool limitToUnity,
+                         IIR* filters) const;
 
     // The delay is the loop delay of a delay line: its length plus one frame.
     void calcAbsorptiveGains(const float* reverbTimes,
