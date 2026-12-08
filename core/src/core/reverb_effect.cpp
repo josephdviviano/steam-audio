@@ -31,6 +31,8 @@ namespace ipl {
 // ReverbEffect
 // --------------------------------------------------------------------------------------------------------------------
 
+constexpr int ReverbEffect::kMaxOutputs;
+
 ReverbEffect::ReverbEffect(const AudioSettings& audioSettings,
                            int numOutputs)
     : mSamplingRate(audioSettings.samplingRate)
