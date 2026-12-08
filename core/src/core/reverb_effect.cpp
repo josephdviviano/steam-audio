@@ -275,8 +275,11 @@ void ReverbEffect::tail_float4(float* const* out,
     finishOutputs_float4(out, numOutputs);
 }
 
-// Output k mixes the delay lines with row k of the Hadamard matrix. The rows are orthogonal, so the outputs carry
-// equal energy and are mutually uncorrelated.
+// Output k mixes the delay lines with row k of the Hadamard matrix, with the sign of line i flipped where the bent
+// function (i0 i1) xor (i2 i3) of its bits is 1. The rows stay orthogonal, so the outputs are mutually uncorrelated.
+// The all-ones row and column of the feedback matrix correlate the delay lines slightly. The Walsh-Hadamard
+// transform of a bent function has a flat magnitude (O. S. Rothaus, "On 'bent' functions", J. Combinatorial Theory A
+// 20(3), 1976), so every signed row has the same sum and each output carries the same energy.
 void ReverbEffect::mixOutput(int output,
                              float* out) const
 {
@@ -284,7 +287,8 @@ void ReverbEffect::mixOutput(int output,
 
     for (auto i = 1; i < kNumDelays; ++i)
     {
-        auto sign = (std::bitset<4>(output & i).count() % 2 == 0) ? 1.0f : -1.0f;
+        auto bent = ((i & 1) & ((i >> 1) & 1)) ^ (((i >> 2) & 1) & ((i >> 3) & 1));
+        auto sign = ((std::bitset<4>(output & i).count() + bent) % 2 == 0) ? 1.0f : -1.0f;
         ArrayMath::scaleAccumulate(mFrameSize, mXOld[i], sign, out);
     }
 
