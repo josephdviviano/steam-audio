@@ -452,9 +452,9 @@ void ReverbEffect::calcBandGainSolver()
 IIR ReverbEffect::calcBandFilter(int band,
                                  float gain) const
 {
-    // Each filter changes its gain halfway, on a log-frequency scale, between the centres of adjacent bands.
-    auto lowEdge = (band > 0) ? sqrtf(bandCentre(band - 1) * bandCentre(band)) : 0.0f;
-    auto highEdge = (band < Bands::kNumBands - 1) ? sqrtf(bandCentre(band) * bandCentre(band + 1)) : 0.0f;
+    // Each filter changes its gain at the edges of its band, where the band filters of the reconstruction cross.
+    auto lowEdge = Bands::kLowCutoffFrequencies[band];
+    auto highEdge = Bands::kHighCutoffFrequencies[band];
 
     if (band == 0)
         return IIR::lowShelf(highEdge, gain, mSamplingRate);
