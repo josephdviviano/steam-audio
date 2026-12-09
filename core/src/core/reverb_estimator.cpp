@@ -170,8 +170,8 @@ ReverbEstimator::DecayFit ReverbEstimator::fitDecay(const float* histogram,
 {
     constexpr double kMinReverbTime = 0.01;
     constexpr double kMaxReverbTime = 100.0;
-    constexpr int kNumSearchSteps = 48;
-    constexpr int kNumRefineSteps = 40;
+    constexpr int kNumSearchSteps = 24;
+    constexpr int kNumRefineSteps = 20;
 
     DecayFit fit{};
 
@@ -243,17 +243,32 @@ ReverbEstimator::DecayFit ReverbEstimator::fitDecay(const float* histogram,
         }
     }
 
+    // Golden-section search between the neighbours of the best step.
     const auto kGoldenRatio = (sqrt(5.0) - 1.0) / 2.0;
     auto low = logMin + std::max(bestStep - 1, 0) * logStep;
     auto high = logMin + std::min(bestStep + 1, kNumSearchSteps) * logStep;
+    auto a = high - kGoldenRatio * (high - low);
+    auto b = low + kGoldenRatio * (high - low);
+    auto residualA = offsetAndResidual(a, offset);
+    auto residualB = offsetAndResidual(b, offset);
     for (auto i = 0; i < kNumRefineSteps; ++i)
     {
-        auto a = high - kGoldenRatio * (high - low);
-        auto b = low + kGoldenRatio * (high - low);
-        if (offsetAndResidual(a, offset) < offsetAndResidual(b, offset))
+        if (residualA < residualB)
+        {
             high = b;
+            b = a;
+            residualB = residualA;
+            a = high - kGoldenRatio * (high - low);
+            residualA = offsetAndResidual(a, offset);
+        }
         else
+        {
             low = a;
+            a = b;
+            residualA = residualB;
+            b = low + kGoldenRatio * (high - low);
+            residualB = offsetAndResidual(b, offset);
+        }
     }
 
     auto logReverbTime = 0.5 * (low + high);
