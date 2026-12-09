@@ -245,6 +245,7 @@ class IIRFilterer
 {
 public:
     static bool sEnableSwitching;
+    static bool sForceOrder8;
 
     IIRFilterer();
 
@@ -286,6 +287,17 @@ private:
     float8_t IPL_FLOAT8_ATTR applyFloat8_iir2(float8_t in);
 #endif
     void applyFloatArray_iir2(int size, const float* in, float* out);
+
+    void reset_iir8();
+    void copyState_iir8(const IIRFilterer& other);
+    void resetFilter_iir8();
+    void setFilter_iir8(const IIR& filter);
+    float applyFloat_iir8(float in);
+    float4_t applyFloat4_iir8(float4_t in);
+#if defined(IPL_ENABLE_FLOAT8)
+    float8_t IPL_FLOAT8_ATTR applyFloat8_iir8(float8_t in);
+#endif
+    void applyFloatArray_iir8(int size, const float* in, float* out);
 
     void reset_switchable();
     void copyState_switchable(const IIRFilterer& other);

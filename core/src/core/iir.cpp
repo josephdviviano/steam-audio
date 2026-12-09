@@ -804,6 +804,13 @@ void IIR::bandFilters(IIR* filters, int samplingRate)
 // --------------------------------------------------------------------------------------------------------------------
 
 bool IIRFilterer::sEnableSwitching = false;
+bool IIRFilterer::sForceOrder8 = false;
+
+extern "C" void iplScratchSetOrder8(int on)
+{
+    IIRFilterer::sForceOrder8 = (on != 0);
+    IIR::sUseOrder8 = (on != 0);
+}
 
 IIRFilterer::IIRFilterer()
 {
@@ -819,6 +826,19 @@ IIRFilterer::IIRFilterer()
         m_applyFloat8 = &IIRFilterer::applyFloat8_switchable;
 #endif
         m_applyFloatArray = &IIRFilterer::applyFloatArray_switchable;
+    }
+    else if (sForceOrder8)
+    {
+        m_reset = &IIRFilterer::reset_iir8;
+        m_copyState = &IIRFilterer::copyState_iir8;
+        m_resetFilter = &IIRFilterer::resetFilter_iir8;
+        m_setFilter = &IIRFilterer::setFilter_iir8;
+        m_applyFloat = &IIRFilterer::applyFloat_iir8;
+        m_applyFloat4 = &IIRFilterer::applyFloat4_iir8;
+#if defined(IPL_ENABLE_FLOAT8)
+        m_applyFloat8 = &IIRFilterer::applyFloat8_iir8;
+#endif
+        m_applyFloatArray = &IIRFilterer::applyFloatArray_iir8;
     }
     else
     {
@@ -904,6 +924,17 @@ void IIRFilterer::applyFloatArray_iir2(int size, const float* in, float* out)
 {
     m_filterer2.apply(size, in, out);
 }
+
+void IIRFilterer::reset_iir8() { m_filterer8.reset(); }
+void IIRFilterer::copyState_iir8(const IIRFilterer& other) { m_filterer8.copyState(other.m_filterer8); }
+void IIRFilterer::resetFilter_iir8() { m_filterer8.resetFilter(); }
+void IIRFilterer::setFilter_iir8(const IIR& filter) { m_filterer8.setFilter(filter.m_iir8); }
+float IIRFilterer::applyFloat_iir8(float in) { return m_filterer8.apply(in); }
+float4_t IIRFilterer::applyFloat4_iir8(float4_t in) { return m_filterer8.apply(in); }
+#if defined(IPL_ENABLE_FLOAT8)
+float8_t IPL_FLOAT8_ATTR IIRFilterer::applyFloat8_iir8(float8_t in) { return m_filterer8.apply(in); }
+#endif
+void IIRFilterer::applyFloatArray_iir8(int size, const float* in, float* out) { m_filterer8.apply(size, in, out); }
 
 void IIRFilterer::reset_switchable()
 {
