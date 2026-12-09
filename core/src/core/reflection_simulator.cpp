@@ -16,6 +16,8 @@
 
 #include "reflection_simulator.h"
 
+#include "reverb_estimator.h"
+
 #include "direct_simulator.h"
 #include "propagation_medium.h"
 #include "sh.h"
@@ -188,6 +190,11 @@ void ReflectionSimulator::simulate(const IScene& scene,
         {
             mThreadState[j].energyFields[i]->reset();
         }
+    }
+
+    for (auto j = 0; j < mNumThreads; ++j)
+    {
+        mThreadState[j].bounceLimitDistance = std::numeric_limits<float>::infinity();
     }
 
     mNumJobsRemaining = 0;
@@ -380,6 +387,12 @@ void ReflectionSimulator::simulateJob(const IScene& scene,
             if (cancel)
                 return;
 
+            if (j == mNumBounces - 1)
+            {
+                auto& limit = mThreadState[threadId].bounceLimitDistance;
+                limit = std::min(limit, accumDistance + hit.distance);
+            }
+
             for (auto k = 0; k < mNumSources; ++k)
             {
                 float energy[Bands::kNumBands] = { 0 };
@@ -420,12 +433,26 @@ void ReflectionSimulator::simulateJob(const IScene& scene,
 void ReflectionSimulator::finalizeJob(EnergyField* const* energyFields,
                                       std::atomic<bool>& cancel)
 {
+    // No path is cut before it travels the shortest distance at which a path reached the bounce limit.
+    auto bounceLimitDistance = std::numeric_limits<float>::infinity();
+    for (auto j = 0; j < mNumThreads; ++j)
+    {
+        bounceLimitDistance = std::min(bounceLimitDistance, mThreadState[j].bounceLimitDistance);
+    }
+
     for (auto i = 0; i < mNumSources; ++i)
     {
         auto& energyField = *energyFields[i];
         for (auto j = 0; j < mNumThreads; ++j)
         {
             EnergyField::add(energyField, *mThreadState[j].energyFields[i], energyField);
+        }
+
+        if (bounceLimitDistance < std::numeric_limits<float>::infinity())
+        {
+            auto completeTime = (bounceLimitDistance / PropagationMedium::kSpeedOfSound) -
+                                DirectSimulator::directPathDelay(mListener->origin, mSources[i].origin);
+            ReverbEstimator::continueDecay(energyField, static_cast<int>(floorf(completeTime / EnergyField::kBinDuration)));
         }
     }
 }
