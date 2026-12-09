@@ -194,6 +194,10 @@ private:
     void finalizeJob(EnergyField* const* energyFields,
                      std::atomic<bool>& cancel);
 
+    // Continues each energy field past the time at which a path first reached the bounce limit.
+    void continueDecays(EnergyField* const* energyFields,
+                        int numSources);
+
     bool trace(const IScene& scene,
                const Ray& ray,
                int bounce,
