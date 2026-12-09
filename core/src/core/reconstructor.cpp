@@ -90,8 +90,9 @@ void Reconstructor::calcLinearGains(const EnergyField& energyField,
     sharedGain = 0.0f;
     ownGain = 0.0f;
 
+    // The gains hold for any positive energy, however small.
     auto omni = energyField[0][band][bin];
-    if (omni < kEnergyThreshold)
+    if (omni <= 0.0f)
         return;
 
     auto gain = sqrtf(omni / sqrtf(4.0f * Math::kPi));
@@ -113,7 +114,7 @@ void Reconstructor::calcLinearGains(const EnergyField& energyField,
     {
         sharedGain = sqrtf(directionalFraction) * gain;
     }
-    else if (directionalFraction > 0.0f && fabsf(energyField[channel][band][bin]) >= kEnergyThreshold)
+    else if (directionalFraction > 0.0f)
     {
         sharedGain = (energyField[channel][band][bin] / omni) * gain / sqrtf(directionalFraction);
     }
