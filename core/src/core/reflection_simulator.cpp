@@ -16,6 +16,8 @@
 
 #include "reflection_simulator.h"
 
+#include "reverb_estimator.h"
+
 #include "direct_simulator.h"
 #include "propagation_medium.h"
 #include "sh.h"
@@ -190,6 +192,11 @@ void ReflectionSimulator::simulate(const IScene& scene,
         }
     }
 
+    for (auto j = 0; j < mNumThreads; ++j)
+    {
+        mThreadState[j].bounceLimitDistance = std::numeric_limits<float>::infinity();
+    }
+
     mNumJobsRemaining = 0;
 
     for (auto i = 0; i < numRays; i += kRayBatchSize)
@@ -199,13 +206,14 @@ void ReflectionSimulator::simulate(const IScene& scene,
         auto start = i;
         auto end = std::min(numRays, i + kRayBatchSize);
 
-        jobGraph.addJob([this, &scene, energyFields, start, end](int threadId, std::atomic<bool>& cancel)
+        jobGraph.addJob([this, &scene, energyFields, numSources, start, end](int threadId, std::atomic<bool>& cancel)
         {
             simulateJob(scene, start, end, threadId, cancel);
 
             if (--mNumJobsRemaining == 0)
             {
                 finalizeJob(energyFields, cancel);
+                continueDecays(energyFields, numSources);
             }
         });
     }
@@ -377,6 +385,12 @@ void ReflectionSimulator::simulateJob(const IScene& scene,
             if (!trace(scene, ray, j, accumDistance, hit, hitPoint))
                 break;
 
+            if (j == mNumBounces - 1)
+            {
+                auto& limit = mThreadState[threadId].bounceLimitDistance;
+                limit = std::min(limit, accumDistance + hit.distance);
+            }
+
             if (cancel)
                 return;
 
@@ -427,6 +441,27 @@ void ReflectionSimulator::finalizeJob(EnergyField* const* energyFields,
         {
             EnergyField::add(energyField, *mThreadState[j].energyFields[i], energyField);
         }
+    }
+}
+
+void ReflectionSimulator::continueDecays(EnergyField* const* energyFields,
+                                         int numSources)
+{
+    // No path is cut before it travels the shortest distance at which a path reached the bounce limit.
+    auto bounceLimitDistance = std::numeric_limits<float>::infinity();
+    for (auto i = 0; i < mNumThreads; ++i)
+    {
+        bounceLimitDistance = std::min(bounceLimitDistance, mThreadState[i].bounceLimitDistance);
+    }
+
+    if (bounceLimitDistance == std::numeric_limits<float>::infinity())
+        return;
+
+    for (auto i = 0; i < numSources; ++i)
+    {
+        auto completeTime = (bounceLimitDistance / PropagationMedium::kSpeedOfSound) -
+                            DirectSimulator::directPathDelay(mListener->origin, mSources[i].origin);
+        ReverbEstimator::continueDecay(*energyFields[i], static_cast<int>(floorf(completeTime / EnergyField::kBinDuration)));
     }
 }
 
