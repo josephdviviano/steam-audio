@@ -75,7 +75,20 @@ public:
     static void applyReverbScale(const float* reverbScale,
                                  EnergyField& energyField);
 
+    // Replaces each bin from numCompleteBins on with the decay fitted to the bins before it.
+    static void continueDecay(EnergyField& energyField,
+                              int numCompleteBins);
+
 private:
+    // EDC(t) = amplitude * total energy * (e^(-kt) - e^(-kD)), fitted to the decay curve over [firstBin, endBin).
+    struct DecayFit
+    {
+        float reverbTime;
+        float amplitude;
+        int firstBin;
+        int endBin;
+    };
+
     static const float kEarlyReflectionsDuration;
     static const float kMinEnergyForLineFit;
     static const float kMaxEnergyForLineFit;
@@ -94,6 +107,10 @@ private:
     static float firstArrivalAfter(float startTime,
                                    const float* histogram,
                                    int numBins);
+
+    // Fits the decay of a histogram that ends after numBins bins. The reverb time is 0 if there is no decay to fit.
+    static DecayFit fitDecay(const float* histogram,
+                             int numBins);
 
     // Calculates the reverb time based on a histogram.
     static float reverbTime(const float* histogram,
