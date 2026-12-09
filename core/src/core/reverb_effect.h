@@ -74,13 +74,12 @@ private:
     int mNumOutputs;
     int mDelayValues[kNumDelays];
     Delay mDelayLines[kNumDelays];
-    int mCurrent;
     bool mIsFirstFrame;
     bool mCorrectsTone;
+    BandShelfDesigner mBandShelfDesigner;
     Allpass mAllpass[kMaxOutputs][kNumAllpasses];
-    IIRFilterer mAbsorptive[kNumDelays][Bands::kNumBands][2];
-    IIRFilterer mToneCorrection[kMaxOutputs][Bands::kNumBands][2];
-    float mBandGainSolver[Bands::kNumBands][Bands::kNumBands];
+    BandShelfFilter mAbsorptive[kNumDelays];
+    BandShelfFilter mToneCorrection[kMaxOutputs];
     Array<float, 2> mXOld;
     Array<float, 2> mXNew;
     Reverb mPrevReverb;
@@ -96,16 +95,7 @@ private:
 
     void calcDelaysForReverbTime(float reverbTime);
 
-    float bandCentre(int band) const;
-
-    void calcBandGainSolver();
-
-    IIR calcBandFilter(int band,
-                       float gain) const;
-
-    void calcBandFilters(const float* gains,
-                         bool limitToUnity,
-                         IIR* filters) const;
+    void setFilters(const float* reverbTimes);
 
     // The delay is the loop delay of a delay line: its length plus one frame.
     void calcAbsorptiveGains(const float* reverbTimes,

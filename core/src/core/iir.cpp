@@ -16,6 +16,10 @@
 
 #include "iir.h"
 
+#include <algorithm>
+
+#include "array_math.h"
+
 #include "bands.h"
 #include "context.h"
 #include "math_functions.h"
@@ -969,6 +973,209 @@ void IIRFilterer::applyFloatArray_switchable(int size, const float* in, float* o
         m_filterer8.reset();
         m_filterer2.apply(size, in, out);
     }
+}
+
+
+// --------------------------------------------------------------------------------------------------------------------
+// BandShelfFilter
+// --------------------------------------------------------------------------------------------------------------------
+
+void BandShelfFilter::reset()
+{
+    for (auto& section : mSections)
+    {
+        section.reset();
+    }
+}
+
+void BandShelfFilter::copyState(const BandShelfFilter& other)
+{
+    for (auto i = 0; i < BandShelfDesign::kNumSections; ++i)
+    {
+        mSections[i].copyState(other.mSections[i]);
+    }
+}
+
+void BandShelfFilter::set(const BandShelfDesign& design)
+{
+    for (auto i = 0; i < BandShelfDesign::kNumSections; ++i)
+    {
+        mSections[i].setFilter(design.sections[i]);
+    }
+
+    mBroadbandGain = design.broadbandGain;
+}
+
+void BandShelfFilter::apply(int size,
+                            const float* in,
+                            float* out)
+{
+    mSections[0].apply(size, in, out);
+    for (auto i = 1; i < BandShelfDesign::kNumSections; ++i)
+    {
+        mSections[i].apply(size, out, out);
+    }
+
+    ArrayMath::scale(size, out, mBroadbandGain, out);
+}
+
+
+// --------------------------------------------------------------------------------------------------------------------
+// BandShelfDesigner
+// --------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// The band whose filter is a broadband gain, so that equal band gains give a flat response.
+constexpr int kBroadbandBand = Bands::kNumBands / 2;
+static_assert(Bands::kNumBands == 3, "The band filters are a low shelf, a broadband gain and a high shelf.");
+
+// Gain of the filters that measure the response of each filter in each band.
+constexpr float kPrototypeGainDB = -6.0f;
+
+float gainToDB(float gain)
+{
+    return 20.0f * log10f(gain);
+}
+
+float dBToGain(float gainDB)
+{
+    return powf(10.0f, gainDB / 20.0f);
+}
+
+// The range of human hearing.
+constexpr float kMinAudibleFrequency = 20.0f;
+constexpr float kMaxAudibleFrequency = 20000.0f;
+
+}
+
+// The centre of a band on a log-frequency scale, within the range of hearing and below the Nyquist frequency.
+float BandShelfDesigner::bandCentre(int band) const
+{
+    auto lowFrequency = std::max(Bands::kLowCutoffFrequencies[band], kMinAudibleFrequency);
+    auto highFrequency = std::min({Bands::kHighCutoffFrequencies[band], kMaxAudibleFrequency, 0.5f * mSamplingRate});
+    return sqrtf(lowFrequency * highFrequency);
+}
+
+// Each band gain applies at the centre of its band. The filters of adjacent bands overlap, so a filter set to the gain
+// of its band does not give that band its gain. The solver maps band gains to filter gains through the inverse of the
+// response of every filter at the centre of every band (V. Valimaki and J. Liski, "Accurate Cascade Graphic
+// Equalizer", IEEE Signal Processing Letters 24(2), 2017). Each filter turns at a band edge, where the band filters of
+// the reconstruction cross.
+BandShelfDesigner::BandShelfDesigner(int samplingRate)
+    : mSamplingRate(samplingRate)
+{
+    float response[Bands::kNumBands][Bands::kNumBands];
+    for (auto j = 0; j < Bands::kNumBands; ++j)
+    {
+        IIR sections[2];
+        if (j != kBroadbandBand)
+        {
+            calcShelfSections((j == 0) ? 0 : 1, dBToGain(kPrototypeGainDB), sections);
+        }
+
+        for (auto i = 0; i < Bands::kNumBands; ++i)
+        {
+            auto frequency = 2.0f * Math::kPi * bandCentre(i) / mSamplingRate;
+            if (j == kBroadbandBand)
+                response[i][j] = 1.0f;
+            else if (Bands::kLowCutoffFrequencies[i] >= 0.5f * mSamplingRate)
+                response[i][j] = (i == j) ? 1.0f : 0.0f;
+            else
+                response[i][j] = gainToDB(sections[0].spectrum(frequency) * sections[1].spectrum(frequency)) / kPrototypeGainDB;
+        }
+    }
+
+    for (auto i = 0; i < Bands::kNumBands; ++i)
+    {
+        for (auto j = 0; j < Bands::kNumBands; ++j)
+        {
+            mSolver[i][j] = (i == j) ? 1.0f : 0.0f;
+        }
+    }
+
+    for (auto column = 0; column < Bands::kNumBands; ++column)
+    {
+        auto pivot = column;
+        for (auto row = column + 1; row < Bands::kNumBands; ++row)
+        {
+            if (fabsf(response[row][column]) > fabsf(response[pivot][column]))
+                pivot = row;
+        }
+
+        std::swap(response[column], response[pivot]);
+        std::swap(mSolver[column], mSolver[pivot]);
+
+        auto scale = 1.0f / response[column][column];
+        for (auto k = 0; k < Bands::kNumBands; ++k)
+        {
+            response[column][k] *= scale;
+            mSolver[column][k] *= scale;
+        }
+
+        for (auto row = 0; row < Bands::kNumBands; ++row)
+        {
+            if (row == column)
+                continue;
+
+            auto factor = response[row][column];
+            for (auto k = 0; k < Bands::kNumBands; ++k)
+            {
+                response[row][k] -= factor * response[column][k];
+                mSolver[row][k] -= factor * mSolver[column][k];
+            }
+        }
+    }
+}
+
+// Shelf 0 is the low shelf, at the top edge of the first band; shelf 1 is the high shelf, at the bottom edge of the
+// last band. Each of its two sections has half of its gain in dB.
+void BandShelfDesigner::calcShelfSections(int shelf,
+                                          float gain,
+                                          IIR* sections) const
+{
+    auto sectionGain = sqrtf(gain);
+    for (auto k = 0; k < 2; ++k)
+    {
+        sections[k] = IIR{};
+        if (shelf == 0)
+            sections[k].m_iir2 = IIR2::lowShelf(Bands::kHighCutoffFrequencies[0], kButterworthOrder4Q[k], sectionGain, mSamplingRate);
+        else
+            sections[k].m_iir2 = IIR2::highShelf(Bands::kLowCutoffFrequencies[Bands::kNumBands - 1], kButterworthOrder4Q[k], sectionGain, mSamplingRate);
+    }
+}
+
+BandShelfDesign BandShelfDesigner::design(const float* gains,
+                                          bool limitToUnity) const
+{
+    float filterGainsDB[Bands::kNumBands];
+    for (auto j = 0; j < Bands::kNumBands; ++j)
+    {
+        filterGainsDB[j] = 0.0f;
+        for (auto i = 0; i < Bands::kNumBands; ++i)
+        {
+            filterGainsDB[j] += mSolver[j][i] * gainToDB(gains[i]);
+        }
+    }
+
+    if (limitToUnity)
+    {
+        // The response of each shelf lies between 0 dB and its gain.
+        auto peakGainDB = filterGainsDB[kBroadbandBand];
+        for (auto j = 0; j < Bands::kNumBands; ++j)
+        {
+            if (j != kBroadbandBand)
+                peakGainDB += std::max(0.0f, filterGainsDB[j]);
+        }
+
+        filterGainsDB[kBroadbandBand] -= std::max(0.0f, peakGainDB);
+    }
+
+    BandShelfDesign result;
+    calcShelfSections(0, dBToGain(filterGainsDB[0]), result.sections);
+    calcShelfSections(1, dBToGain(filterGainsDB[Bands::kNumBands - 1]), result.sections + 2);
+    result.broadbandGain = dBToGain(filterGainsDB[kBroadbandBand]);
+    return result;
 }
 
 }

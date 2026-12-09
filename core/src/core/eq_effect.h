@@ -54,7 +54,8 @@ public:
 private:
     int mSamplingRate;
     int mFrameSize;
-    IIRFilterer mFilters[Bands::kNumBands][2];
+    BandShelfDesigner mDesigner;
+    BandShelfFilter mFilters[2];
     Array<float> mTemp;
     float mPrevGains[Bands::kNumBands];
     int mCurrent;

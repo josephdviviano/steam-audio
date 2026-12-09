@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include "bands.h"
 #include "float4.h"
 #include "memory_allocator.h"
 
@@ -216,6 +217,9 @@ private:
 // IIR
 // --------------------------------------------------------------------------------------------------------------------
 
+// The Q of the two sections of a 4th-order Butterworth filter: 1 / (2 cos(pi / 8)) and 1 / (2 cos(3 pi / 8)).
+constexpr float kButterworthOrder4Q[2] = { 0.54119610f, 1.3065630f };
+
 class IIR
 {
 public:
@@ -297,6 +301,60 @@ private:
     float8_t IPL_FLOAT8_ATTR applyFloat8_switchable(float8_t in);
 #endif
     void applyFloatArray_switchable(int size, const float* in, float* out);
+};
+
+
+// --------------------------------------------------------------------------------------------------------------------
+// BandShelfFilter
+// --------------------------------------------------------------------------------------------------------------------
+
+// A low shelf at the top edge of the first band, a broadband gain for the middle band, and a high shelf at the bottom
+// edge of the last band. Each shelf is a 4th-order Butterworth shelf of two sections (M. Holters and U. Zolzer,
+// "Parametric Higher-Order Shelving Filters", EUSIPCO 2006).
+struct BandShelfDesign
+{
+    static constexpr int kNumSections = 4;
+
+    IIR sections[kNumSections];
+    float broadbandGain = 1.0f;
+};
+
+class BandShelfFilter
+{
+public:
+    void reset();
+    void copyState(const BandShelfFilter& other);
+
+    void set(const BandShelfDesign& design);
+
+    void apply(int size,
+               const float* in,
+               float* out);
+
+private:
+    IIRFilterer mSections[BandShelfDesign::kNumSections];
+    float mBroadbandGain = 1.0f;
+};
+
+// Designs band shelf filters whose response at the centre of each band is the gain of that band.
+class BandShelfDesigner
+{
+public:
+    explicit BandShelfDesigner(int samplingRate);
+
+    // With limitToUnity, the response stays at or below 0 dB at every frequency.
+    BandShelfDesign design(const float* gains,
+                           bool limitToUnity) const;
+
+private:
+    int mSamplingRate;
+    float mSolver[Bands::kNumBands][Bands::kNumBands];
+
+    float bandCentre(int band) const;
+
+    void calcShelfSections(int shelf,
+                           float gain,
+                           IIR* sections) const;
 };
 
 }

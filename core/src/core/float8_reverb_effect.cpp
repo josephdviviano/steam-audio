@@ -40,42 +40,12 @@ void IPL_FLOAT8_ATTR ReverbEffect::apply_float8(const float* reverbTimes,
         clampedReverbTimes[i] = std::max(0.1f, reverbTimes[i]);
     }
 
-    for (auto i = 0; i < kNumDelays; ++i)
-    {
-        float absorptiveGains[Bands::kNumBands];
-        calcAbsorptiveGains(clampedReverbTimes, mDelayValues[i] + mFrameSize, absorptiveGains);
-
-        IIR iir[Bands::kNumBands];
-        calcBandFilters(absorptiveGains, true, iir);
-
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            mAbsorptive[i][j][mCurrent].setFilter(iir[j]);
-        }
-    }
-
-    float toneCorrectionGains[Bands::kNumBands];
-    calcToneCorrectionGains(clampedReverbTimes, toneCorrectionGains);
-
-    IIR iir[Bands::kNumBands];
-    calcBandFilters(toneCorrectionGains, false, iir);
-
-    for (auto i = 0; i < mNumOutputs; ++i)
-    {
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            mToneCorrection[i][j][mCurrent].setFilter(iir[j]);
-        }
-    }
+    setFilters(clampedReverbTimes);
 
     for (auto i = 0; i < kNumDelays; ++i)
     {
         mDelayLines[i].get(mFrameSize, mXOld[i]);
-
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            mAbsorptive[i][j][mCurrent].apply(mFrameSize, mXOld[i], mXOld[i]);
-        }
+        mAbsorptive[i].apply(mFrameSize, mXOld[i], mXOld[i]);
     }
 
     float8_t xOld[kNumDelays];
@@ -113,11 +83,7 @@ void IPL_FLOAT8_ATTR ReverbEffect::tail_float8(float* const* out,
     for (auto i = 0; i < kNumDelays; ++i)
     {
         mDelayLines[i].get(mFrameSize, mXOld[i]);
-
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            mAbsorptive[i][j][mCurrent].apply(mFrameSize, mXOld[i], mXOld[i]);
-        }
+        mAbsorptive[i].apply(mFrameSize, mXOld[i], mXOld[i]);
     }
 
     float8_t xOld[kNumDelays];
@@ -166,9 +132,9 @@ void IPL_FLOAT8_ATTR ReverbEffect::finishOutputs_float8(float* const* out,
             float8::storeu(&out[i][j], x);
         }
 
-        for (auto j = 0; j < Bands::kNumBands; ++j)
+        if (mCorrectsTone)
         {
-            mToneCorrection[i][j][mCurrent].apply(mFrameSize, out[i], out[i]);
+            mToneCorrection[i].apply(mFrameSize, out[i], out[i]);
         }
     }
 }

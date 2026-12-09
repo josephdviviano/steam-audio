@@ -40,6 +40,7 @@ ReverbEffect::ReverbEffect(const AudioSettings& audioSettings,
     , mFrameSize(audioSettings.frameSize)
     , mNumOutputs(std::min(std::max(numOutputs, 1), kMaxOutputs))
     , mCorrectsTone(toneCorrection)
+    , mBandShelfDesigner(audioSettings.samplingRate)
 {
 #if defined(IPL_ENABLE_FLOAT8)
     mApplyDispatch = (gSIMDLevel() >= SIMDLevel::AVX) ? &ReverbEffect::apply_float8 : &ReverbEffect::apply_float4;
@@ -50,7 +51,6 @@ ReverbEffect::ReverbEffect(const AudioSettings& audioSettings,
 #endif
 
     calcDelaysForReverbTime(10.0f);
-    calcBandGainSolver();
     for (auto i = 0; i < kNumDelays; ++i)
     {
         mDelayLines[i].resize(mDelayValues[i], audioSettings.frameSize);
@@ -80,13 +80,7 @@ void ReverbEffect::reset()
 
     for (auto i = 0; i < kNumDelays; ++i)
     {
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            for (auto k = 0; k < 2; ++k)
-            {
-                mAbsorptive[i][j][k].reset();
-            }
-        }
+        mAbsorptive[i].reset();
     }
 
     for (auto i = 0; i < mNumOutputs; ++i)
@@ -96,16 +90,9 @@ void ReverbEffect::reset()
             mAllpass[i][j].reset();
         }
 
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            for (auto k = 0; k < 2; ++k)
-            {
-                mToneCorrection[i][j][k].reset();
-            }
-        }
+        mToneCorrection[i].reset();
     }
 
-    mCurrent = 0;
     mIsFirstFrame = true;
 
     for (auto i = 0; i < Bands::kNumBands; ++i)
@@ -176,42 +163,12 @@ void ReverbEffect::apply_float4(const float* reverbTimes,
         clampedReverbTimes[i] = std::max(0.1f, reverbTimes[i]);
     }
 
-    for (auto i = 0; i < kNumDelays; ++i)
-    {
-        float absorptiveGains[Bands::kNumBands];
-        calcAbsorptiveGains(clampedReverbTimes, mDelayValues[i] + mFrameSize, absorptiveGains);
-
-        IIR iir[Bands::kNumBands];
-        calcBandFilters(absorptiveGains, true, iir);
-
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            mAbsorptive[i][j][mCurrent].setFilter(iir[j]);
-        }
-    }
-
-    float toneCorrectionGains[Bands::kNumBands];
-    calcToneCorrectionGains(clampedReverbTimes, toneCorrectionGains);
-
-    IIR iir[Bands::kNumBands];
-    calcBandFilters(toneCorrectionGains, false, iir);
-
-    for (auto i = 0; i < mNumOutputs; ++i)
-    {
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            mToneCorrection[i][j][mCurrent].setFilter(iir[j]);
-        }
-    }
+    setFilters(clampedReverbTimes);
 
     for (auto i = 0; i < kNumDelays; ++i)
     {
         mDelayLines[i].get(mFrameSize, mXOld[i]);
-
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            mAbsorptive[i][j][mCurrent].apply(mFrameSize, mXOld[i], mXOld[i]);
-        }
+        mAbsorptive[i].apply(mFrameSize, mXOld[i], mXOld[i]);
     }
 
     float4_t xOld[kNumDelays];
@@ -247,11 +204,7 @@ void ReverbEffect::tail_float4(float* const* out,
     for (auto i = 0; i < kNumDelays; ++i)
     {
         mDelayLines[i].get(mFrameSize, mXOld[i]);
-
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            mAbsorptive[i][j][mCurrent].apply(mFrameSize, mXOld[i], mXOld[i]);
-        }
+        mAbsorptive[i].apply(mFrameSize, mXOld[i], mXOld[i]);
     }
 
     float4_t xOld[kNumDelays];
@@ -318,9 +271,9 @@ void ReverbEffect::finishOutputs_float4(float* const* out,
             float4::storeu(&out[i][j], x);
         }
 
-        for (auto j = 0; j < Bands::kNumBands; ++j)
+        if (mCorrectsTone)
         {
-            mToneCorrection[i][j][mCurrent].apply(mFrameSize, out[i], out[i]);
+            mToneCorrection[i].apply(mFrameSize, out[i], out[i]);
         }
     }
 }
@@ -353,159 +306,24 @@ void ReverbEffect::calcDelaysForReverbTime(float reverbTime)
     }
 }
 
-namespace {
-
-// The band whose filter is a broadband gain, so that equal band gains give a flat response.
-constexpr int kBroadbandBand = Bands::kNumBands / 2;
-
-// Gain of the filters that measure the response of each filter in each band.
-constexpr float kPrototypeGainDB = -6.0f;
-
-float gainToDB(float gain)
+void ReverbEffect::setFilters(const float* reverbTimes)
 {
-    return 20.0f * log10f(gain);
-}
-
-float dBToGain(float gainDB)
-{
-    return powf(10.0f, gainDB / 20.0f);
-}
-
-// The range of human hearing.
-constexpr float kMinAudibleFrequency = 20.0f;
-constexpr float kMaxAudibleFrequency = 20000.0f;
-
-}
-
-// The centre of a band on a log-frequency scale, within the range of hearing and below the Nyquist frequency.
-float ReverbEffect::bandCentre(int band) const
-{
-    auto lowFrequency = std::max(Bands::kLowCutoffFrequencies[band], kMinAudibleFrequency);
-    auto highFrequency = std::min({Bands::kHighCutoffFrequencies[band], kMaxAudibleFrequency, 0.5f * mSamplingRate});
-    return sqrtf(lowFrequency * highFrequency);
-}
-
-// Each band gain applies at the centre of its band. The filters of adjacent bands overlap, so a filter set to the gain
-// of its band does not give that band its gain. The solver maps band gains to filter gains through the inverse of the
-// response of every filter at the centre of every band (V. Valimaki and J. Liski, "Accurate Cascade Graphic
-// Equalizer", IEEE Signal Processing Letters 24(2), 2017). Each filter turns at a band edge, where the band filters of
-// the reconstruction cross.
-void ReverbEffect::calcBandGainSolver()
-{
-    float response[Bands::kNumBands][Bands::kNumBands];
-    for (auto j = 0; j < Bands::kNumBands; ++j)
+    for (auto i = 0; i < kNumDelays; ++i)
     {
-        auto filter = calcBandFilter(j, dBToGain(kPrototypeGainDB));
-        for (auto i = 0; i < Bands::kNumBands; ++i)
-        {
-            if (j == kBroadbandBand)
-                response[i][j] = 1.0f;
-            else if (Bands::kLowCutoffFrequencies[i] >= 0.5f * mSamplingRate)
-                response[i][j] = (i == j) ? 1.0f : 0.0f;
-            else
-                response[i][j] = gainToDB(filter.spectrum(2.0f * Math::kPi * bandCentre(i) / mSamplingRate)) / kPrototypeGainDB;
-        }
+        float absorptiveGains[Bands::kNumBands];
+        calcAbsorptiveGains(reverbTimes, mDelayValues[i] + mFrameSize, absorptiveGains);
+        mAbsorptive[i].set(mBandShelfDesigner.design(absorptiveGains, true));
     }
 
-    for (auto i = 0; i < Bands::kNumBands; ++i)
+    if (!mCorrectsTone)
+        return;
+
+    float toneCorrectionGains[Bands::kNumBands];
+    calcToneCorrectionGains(reverbTimes, toneCorrectionGains);
+    auto toneCorrection = mBandShelfDesigner.design(toneCorrectionGains, false);
+    for (auto i = 0; i < mNumOutputs; ++i)
     {
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            mBandGainSolver[i][j] = (i == j) ? 1.0f : 0.0f;
-        }
-    }
-
-    for (auto column = 0; column < Bands::kNumBands; ++column)
-    {
-        auto pivot = column;
-        for (auto row = column + 1; row < Bands::kNumBands; ++row)
-        {
-            if (fabsf(response[row][column]) > fabsf(response[pivot][column]))
-                pivot = row;
-        }
-
-        std::swap(response[column], response[pivot]);
-        std::swap(mBandGainSolver[column], mBandGainSolver[pivot]);
-
-        auto scale = 1.0f / response[column][column];
-        for (auto k = 0; k < Bands::kNumBands; ++k)
-        {
-            response[column][k] *= scale;
-            mBandGainSolver[column][k] *= scale;
-        }
-
-        for (auto row = 0; row < Bands::kNumBands; ++row)
-        {
-            if (row == column)
-                continue;
-
-            auto factor = response[row][column];
-            for (auto k = 0; k < Bands::kNumBands; ++k)
-            {
-                response[row][k] -= factor * response[column][k];
-                mBandGainSolver[row][k] -= factor * mBandGainSolver[column][k];
-            }
-        }
-    }
-}
-
-IIR ReverbEffect::calcBandFilter(int band,
-                                 float gain) const
-{
-    if (band == 0)
-        return IIR::lowShelf(Bands::kHighCutoffFrequencies[band], gain, mSamplingRate);
-    else if (band == Bands::kNumBands - 1)
-        return IIR::highShelf(Bands::kLowCutoffFrequencies[band], gain, mSamplingRate);
-    else
-        return IIR::peaking(Bands::kLowCutoffFrequencies[band], Bands::kHighCutoffFrequencies[band], gain, mSamplingRate);
-}
-
-// With limitToUnity, the response stays at or below 0 dB at every frequency, so that a loop through the filters
-// cannot grow.
-void ReverbEffect::calcBandFilters(const float* gains,
-                                   bool limitToUnity,
-                                   IIR* filters) const
-{
-    float filterGainsDB[Bands::kNumBands];
-    for (auto j = 0; j < Bands::kNumBands; ++j)
-    {
-        filterGainsDB[j] = 0.0f;
-        for (auto i = 0; i < Bands::kNumBands; ++i)
-        {
-            filterGainsDB[j] += mBandGainSolver[j][i] * gainToDB(gains[i]);
-        }
-    }
-
-    if (limitToUnity)
-    {
-        // The response of each shelf and peaking filter lies between 0 dB and its gain.
-        auto peakGainDB = filterGainsDB[kBroadbandBand];
-        for (auto j = 0; j < Bands::kNumBands; ++j)
-        {
-            if (j != kBroadbandBand)
-                peakGainDB += std::max(0.0f, filterGainsDB[j]);
-        }
-
-        filterGainsDB[kBroadbandBand] -= std::max(0.0f, peakGainDB);
-    }
-
-    for (auto j = 0; j < Bands::kNumBands; ++j)
-    {
-        if (j == kBroadbandBand)
-        {
-            auto gain = dBToGain(filterGainsDB[j]);
-            filters[j] = calcBandFilter(j, 1.0f);
-            filters[j].m_iir2.b0 *= gain;
-            filters[j].m_iir2.b1 *= gain;
-            filters[j].m_iir2.b2 *= gain;
-            filters[j].m_iir8.m_iir[0].b0 *= gain;
-            filters[j].m_iir8.m_iir[0].b1 *= gain;
-            filters[j].m_iir8.m_iir[0].b2 *= gain;
-        }
-        else
-        {
-            filters[j] = calcBandFilter(j, dBToGain(filterGainsDB[j]));
-        }
+        mToneCorrection[i].set(toneCorrection);
     }
 }
 
