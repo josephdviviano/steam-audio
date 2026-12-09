@@ -17,6 +17,7 @@
 #pragma once
 
 #include "air_absorption.h"
+#include "bands.h"
 #include "energy_field.h"
 #include "iir.h"
 #include "impulse_response.h"
@@ -99,7 +100,9 @@ private:
     int mSamplingRate;
     Array<float, 3> mWhiteNoise;
     Array<float, 2> mBandIRs;
-    Array<IIRFilterer> mFilters;
+    static constexpr int kMaxBandSections = 4;
+    IIRFilterer mBandSections[Bands::kNumBands][kMaxBandSections];
+    int mNumBandSections[Bands::kNumBands];
 };
 
 }

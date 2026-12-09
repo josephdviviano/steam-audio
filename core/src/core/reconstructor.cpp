@@ -48,7 +48,6 @@ Reconstructor::Reconstructor(float maxDuration,
     , mSamplingRate(samplingRate)
     , mWhiteNoise(1 + SphericalHarmonics::numCoeffsForOrder(maxOrder), Bands::kNumBands, static_cast<int>(ceilf(maxDuration * samplingRate)))
     , mBandIRs(Bands::kNumBands, static_cast<int>(ceilf(maxDuration * samplingRate)))
-    , mFilters(Bands::kNumBands)
 {
     // One generator for all noises, so that each band gets its own noise. Noise 0 is shared by all channels; noise
     // i + 1 belongs to channel i.
@@ -66,11 +65,26 @@ Reconstructor::Reconstructor(float maxDuration,
         }
     }
 
-    IIR filters[Bands::kNumBands];
-    IIR::bandFilters(filters, samplingRate);
+    // Each band passes through 4th-order Butterworth filters at its edges: a high-pass at its lower edge and a low-pass
+    // at its upper edge, two sections each.
     for (auto i = 0; i < Bands::kNumBands; ++i)
     {
-        mFilters[i].setFilter(filters[i]);
+        mNumBandSections[i] = 0;
+        for (auto q : kButterworthOrder4Q)
+        {
+            IIR section{};
+            if (i > 0)
+            {
+                section.m_iir2 = IIR2::highPass(Bands::kLowCutoffFrequencies[i], q, samplingRate);
+                mBandSections[i][mNumBandSections[i]++].setFilter(section);
+            }
+
+            if (i < Bands::kNumBands - 1)
+            {
+                section.m_iir2 = IIR2::lowPass(Bands::kHighCutoffFrequencies[i], q, samplingRate);
+                mBandSections[i][mNumBandSections[i]++].setFilter(section);
+            }
+        }
     }
 }
 
@@ -236,13 +250,16 @@ void Reconstructor::reconstruct(int numIRs,
 
             for (auto iBand = 0; iBand < Bands::kNumBands; ++iBand)
             {
-                mFilters[iBand].reset();
+                for (auto k = 0; k < mNumBandSections[iBand]; ++k)
+                {
+                    mBandSections[iBand][k].reset();
+                    mBandSections[iBand][k].apply(numSamples, mBandIRs[iBand], mBandIRs[iBand]);
+                }
             }
 
-            mFilters[0].apply(numSamples, mBandIRs[0], impulseResponse[iChannel]);
+            memcpy(impulseResponse[iChannel], mBandIRs[0], numSamples * sizeof(float));
             for (auto iBand = 1; iBand < Bands::kNumBands; ++iBand)
             {
-                mFilters[iBand].apply(numSamples, mBandIRs[iBand], mBandIRs[iBand]);
                 ArrayMath::add(numSamples, impulseResponse[iChannel], mBandIRs[iBand], impulseResponse[iChannel]);
             }
 
