@@ -153,6 +153,7 @@ private:
     {
         RandomNumberGenerator rng;
         Array<unique_ptr<EnergyField>> energyFields;
+        float bounceLimitDistance;
     };
 
     int mMaxNumRays;

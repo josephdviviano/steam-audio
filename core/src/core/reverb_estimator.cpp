@@ -16,6 +16,9 @@
 
 #include "reverb_estimator.h"
 
+#include <vector>
+
+
 #include "array_math.h"
 #include "propagation_medium.h"
 #include "profiler.h"
@@ -159,62 +162,184 @@ float ReverbEstimator::firstArrivalAfter(float startTime,
     return firstArrivalTime;
 }
 
+// The decay curve (EDC) of a histogram that ends at D falls to zero at D, so a line fitted to its log is too steep when
+// the reverb time is long against D. The fit uses the model EDC(t) = A (e^(-kt) - e^(-kD)) with A and k free (N. Xiang,
+// "Evaluation of reverberation times using a nonlinear regression approach", J. Acoust. Soc. Am. 98(4), 1995).
+ReverbEstimator::DecayFit ReverbEstimator::fitDecay(const float* histogram,
+                                                    int numBins)
+{
+    constexpr double kMinReverbTime = 0.01;
+    constexpr double kMaxReverbTime = 100.0;
+    constexpr int kNumSearchSteps = 24;
+    constexpr int kNumRefineSteps = 20;
+
+    DecayFit fit{};
+
+    std::vector<double> decayCurve(std::max(numBins, 0));
+    auto totalEnergy = 0.0;
+    for (auto i = numBins - 1; i >= 0; --i)
+    {
+        totalEnergy += histogram[i];
+        decayCurve[i] = totalEnergy;
+    }
+
+    if (totalEnergy < 1e-4)
+        return fit;
+
+    std::vector<double> times;
+    std::vector<double> levels;
+    for (auto i = 0; i < numBins; ++i)
+    {
+        auto level = log10(decayCurve[i] / totalEnergy);
+        if (kMinEnergyForLineFit <= level && level <= kMaxEnergyForLineFit)
+        {
+            if (times.empty())
+                fit.firstBin = i;
+
+            fit.endBin = i + 1;
+            times.push_back(i * EnergyField::kBinDuration);
+            levels.push_back(level);
+        }
+    }
+
+    if (times.size() < 2)
+        return fit;
+
+    const auto end = numBins * static_cast<double>(EnergyField::kBinDuration);
+    const auto numPoints = static_cast<double>(times.size());
+
+    // The mean offset of the data from the model is log10(A); the residual is the spread around it.
+    auto offsetAndResidual = [&](double logReverbTime, double& offset)
+    {
+        auto decayRate = 6.0 * log(10.0) / exp(logReverbTime);
+        auto modelLevel = [&](double t) { return (-decayRate * t / log(10.0)) + log10(-expm1(-decayRate * (end - t))); };
+
+        offset = 0.0;
+        for (size_t i = 0; i < times.size(); ++i)
+            offset += levels[i] - modelLevel(times[i]);
+        offset /= numPoints;
+
+        auto residual = 0.0;
+        for (size_t i = 0; i < times.size(); ++i)
+        {
+            auto difference = levels[i] - modelLevel(times[i]) - offset;
+            residual += difference * difference;
+        }
+        return residual;
+    };
+
+    const auto logMin = log(kMinReverbTime);
+    const auto logStep = (log(kMaxReverbTime) - logMin) / kNumSearchSteps;
+    auto offset = 0.0;
+    auto bestStep = 0;
+    auto bestResidual = std::numeric_limits<double>::infinity();
+    for (auto i = 0; i <= kNumSearchSteps; ++i)
+    {
+        auto residual = offsetAndResidual(logMin + i * logStep, offset);
+        if (residual < bestResidual)
+        {
+            bestResidual = residual;
+            bestStep = i;
+        }
+    }
+
+    // Golden-section search between the neighbours of the best step.
+    const auto kGoldenRatio = (sqrt(5.0) - 1.0) / 2.0;
+    auto low = logMin + std::max(bestStep - 1, 0) * logStep;
+    auto high = logMin + std::min(bestStep + 1, kNumSearchSteps) * logStep;
+    auto a = high - kGoldenRatio * (high - low);
+    auto b = low + kGoldenRatio * (high - low);
+    auto residualA = offsetAndResidual(a, offset);
+    auto residualB = offsetAndResidual(b, offset);
+    for (auto i = 0; i < kNumRefineSteps; ++i)
+    {
+        if (residualA < residualB)
+        {
+            high = b;
+            b = a;
+            residualB = residualA;
+            a = high - kGoldenRatio * (high - low);
+            residualA = offsetAndResidual(a, offset);
+        }
+        else
+        {
+            low = a;
+            a = b;
+            residualA = residualB;
+            b = low + kGoldenRatio * (high - low);
+            residualB = offsetAndResidual(b, offset);
+        }
+    }
+
+    auto logReverbTime = 0.5 * (low + high);
+    offsetAndResidual(logReverbTime, offset);
+    fit.reverbTime = static_cast<float>(exp(logReverbTime));
+    fit.amplitude = static_cast<float>(pow(10.0, offset));
+    return fit;
+}
+
 float ReverbEstimator::reverbTime(const float* histogram,
                                   int numBins,
                                   const AirAbsorptionModel& airAbsorption,
                                   int band)
 {
-    // Calculate the total energy in the histogram, weighted by air absorption.
-    auto totalEnergy = 0.0f;
-    auto x = 0.0f;
+    // The air absorption model gives an amplitude gain over a distance.
+    std::vector<float> energy(std::max(numBins, 0));
     for (auto i = 0; i < numBins; ++i)
     {
-        // The air absorption model gives an amplitude gain over a distance.
-        auto airGain = airAbsorption.evaluate(x * PropagationMedium::kSpeedOfSound, band);
-        totalEnergy += histogram[i] * airGain * airGain;
-        x += EnergyField::kBinDuration;
+        auto distance = (i + 0.5f) * EnergyField::kBinDuration * PropagationMedium::kSpeedOfSound;
+        auto airGain = airAbsorption.evaluate(distance, band);
+        energy[i] = histogram[i] * airGain * airGain;
     }
 
-    if (totalEnergy < 1e-4f)
-        return 0.0f;
+    return fitDecay(energy.data(), numBins).reverbTime;
+}
 
-    auto energy = 0.0f;
-    auto sumX = 0.0f;
-    auto sumY = 0.0f;
-    auto sumXX = 0.0f;
-    auto sumXY = 0.0f;
-    auto N = 0;
+// A path that reaches the bounce limit stops adding energy, so the bins from numCompleteBins on hold too little. Each
+// band continues there with the decay and level fitted to the bins before. Each channel keeps its ratio to channel 0
+// over the fitted bins. A band with no decay to fit keeps its bins.
+void ReverbEstimator::continueDecay(EnergyField& energyField,
+                                    int numCompleteBins)
+{
+    numCompleteBins = std::max(numCompleteBins, 0);
+    if (numCompleteBins >= energyField.numBins())
+        return;
 
-    // Now calculate the Energy Decay Curve (EDC). The EDC is defined by EDC[i] = EDC[i + 1] + E[i],
-    // where E[i] is the energy in bin i. All energies are weighted by air absorption. We calculate
-    // the EDC by looping backwards from the end of the histogram. We also normalize the EDC and
-    // convert it to log-scale in order to fit a line to the EDC.
-    for (auto i = numBins - 1; i >= 0; --i)
+    for (auto band = 0; band < Bands::kNumBands; ++band)
     {
-        auto airGain = airAbsorption.evaluate(x * PropagationMedium::kSpeedOfSound, band);
-        energy += histogram[i] * airGain * airGain;
-        auto y = log10f(energy / totalEnergy);
+        auto fit = fitDecay(energyField[0][band], numCompleteBins);
+        if (fit.reverbTime <= 0.0f)
+            continue;
 
-        // Use least-squares fitting to fit a line to the EDC. We only consider points on the EDC
-        // within a certain range of energies.
-        if (kMinEnergyForLineFit <= y && y <= kMaxEnergyForLineFit)
+        auto totalEnergy = 0.0;
+        for (auto i = 0; i < numCompleteBins; ++i)
+            totalEnergy += energyField[0][band][i];
+
+        std::vector<double> channelRatio(energyField.numChannels(), 0.0);
+        auto fittedEnergy = 0.0;
+        for (auto i = fit.firstBin; i < fit.endBin; ++i)
+            fittedEnergy += energyField[0][band][i];
+
+        for (auto channel = 0; channel < energyField.numChannels(); ++channel)
         {
-            sumX += x;
-            sumY += y;
-            sumXX += x * x;
-            sumXY += x * y;
-            ++N;
+            auto channelEnergy = 0.0;
+            for (auto i = fit.firstBin; i < fit.endBin; ++i)
+                channelEnergy += energyField[channel][band][i];
+
+            channelRatio[channel] = (fittedEnergy > 0.0) ? channelEnergy / fittedEnergy : 0.0;
         }
 
-        x -= EnergyField::kBinDuration;
+        auto decayRate = 6.0 * log(10.0) / fit.reverbTime;
+        auto binFraction = -expm1(-decayRate * EnergyField::kBinDuration);
+        for (auto i = numCompleteBins; i < energyField.numBins(); ++i)
+        {
+            auto energy = fit.amplitude * totalEnergy * exp(-decayRate * i * EnergyField::kBinDuration) * binFraction;
+            for (auto channel = 0; channel < energyField.numChannels(); ++channel)
+            {
+                energyField[channel][band][i] = static_cast<float>(channelRatio[channel] * energy);
+            }
+        }
     }
-
-    // Calculate the slope of the line.
-    auto numerator = (N * sumXY) - (sumX * sumY);
-    auto denominator = (N * sumXX) - (sumX * sumX);
-
-    // Calculate the reverb time as a function of the slope of the line.
-    return (fabsf(numerator) > std::numeric_limits<float>::min()) ? std::max(0.0f, -6.0f * (denominator / numerator)) : 0.0f;
 }
 
 float ReverbEstimator::diffusion(const float* histogram,
